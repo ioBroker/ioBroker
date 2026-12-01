@@ -650,9 +650,14 @@ if [[ $(type -P "vcgencmd" 2>/dev/null) = *"/vcgencmd" ]]; then
         [19]="Soft temperature limit has occurred"
     )
 
-    THROTTLED_OUTPUT=$(vcgencmd get_throttled)
+    THROTTLED_OUTPUT=$(vcgencmd get_throttled 2>/dev/null)
     THROTTLED_HEX=${THROTTLED_OUTPUT#*x}
-    THROTTLED_HEX=${THROTTLED_HEX:-0}
+    # 'vcgencmd' may return an error message instead of a hex value,
+    # e.g. when it is run without permission to access the mailbox.
+    # Only proceed with a plain hex number, everything else is treated as 0.
+    case "$THROTTLED_HEX" in
+        ''|*[!0-9a-fA-F]*) THROTTLED_HEX=0 ;;
+    esac
     VAL=$((16#$THROTTLED_HEX))
 
     echo "Current issues:"
