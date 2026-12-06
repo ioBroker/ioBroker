@@ -1,4 +1,7 @@
 # Changelog for Linux-Diag-Script
+## 2026-12-06
+* Raspberry throttling check: 'vcgencmd get_throttled' is now run with stderr suppressed, and its output is only decoded when it has the form `throttled=0x<hex>`. If vcgencmd prints an error message instead (e.g. no permission to access /dev/vcio, or it fails inside a container), the section reports that the throttling status could not be read, instead of aborting with a bash arithmetic error ("value too great for base", error token "16#Can...") and instead of claiming that no throttling issues were detected.
+
 ## 2026-11-22
 * Log analysis: the restart loop warning now names the affected instances (with the number of detected restart loops per instance), so the originator can be addressed directly. The detection itself is left completely to the js-controller: only its "restart loop detected" log lines (an instance that crashed several times within ten minutes) are counted, no own filter logic. Frequent instance starts alone (e.g. scheduled adapters, which are woken up by their schedule and sleep again in between) never produce such a message.
 

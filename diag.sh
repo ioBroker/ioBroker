@@ -11,7 +11,7 @@
 #
 # THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-SKRIPTV="2026-11-18" #version of this script
+SKRIPTV="2026-12-06" #version of this script
 
 # written to help getting information about the environment the ioBroker installation is running in
 
@@ -650,30 +650,35 @@ if [[ $(type -P "vcgencmd" 2>/dev/null) = *"/vcgencmd" ]]; then
         [19]="Soft temperature limit has occurred"
     )
 
-    THROTTLED_OUTPUT=$(vcgencmd get_throttled)
-    THROTTLED_HEX=${THROTTLED_OUTPUT#*x}
-    THROTTLED_HEX=${THROTTLED_HEX:-0}
-    VAL=$((16#$THROTTLED_HEX))
+    THROTTLED_OUTPUT=$(vcgencmd get_throttled 2>/dev/null)
+    # 'vcgencmd' may print an error message instead of 'throttled=0x...', e.g. inside a
+    # container or without permission to access /dev/vcio. Only a well-formed value is
+    # decoded; otherwise the status is unknown and must not be reported as "no issues".
+    if [[ $THROTTLED_OUTPUT =~ ^throttled=0x([0-9a-fA-F]+)$ ]]; then
+        VAL=$((16#${BASH_REMATCH[1]}))
 
-    echo "Current issues:"
-    CURRENT=$((VAL & 0xF))
-    if [ "$CURRENT" -eq 0 ]; then
-        printf "\e[32mNo throttling issues detected.\e[0m\n"
-    else
-        for ((b = 0; b < 4; b++)); do
-            ((CURRENT & (1 << b))) && echo "~ ${ISSUES_MAP[$b]}"
-        done
-    fi
+        echo "Current issues:"
+        CURRENT=$((VAL & 0xF))
+        if [ "$CURRENT" -eq 0 ]; then
+            printf "\e[32mNo throttling issues detected.\e[0m\n"
+        else
+            for ((b = 0; b < 4; b++)); do
+                ((CURRENT & (1 << b))) && echo "~ ${ISSUES_MAP[$b]}"
+            done
+        fi
 
-    echo ""
-    printf "Previously detected issues:\n"
-    PAST=$(((VAL >> 16) & 0xF))
-    if [ "$PAST" -eq 0 ]; then
-        printf "\e[32mNo throttling issues detected.\e[0m\n"
+        echo ""
+        printf "Previously detected issues:\n"
+        PAST=$(((VAL >> 16) & 0xF))
+        if [ "$PAST" -eq 0 ]; then
+            printf "\e[32mNo throttling issues detected.\e[0m\n"
+        else
+            for ((b = 0; b < 4; b++)); do
+                ((PAST & (1 << b))) && echo "~ ${ISSUES_MAP[$((16 + b))]}"
+            done
+        fi
     else
-        for ((b = 0; b < 4; b++)); do
-            ((PAST & (1 << b))) && echo "~ ${ISSUES_MAP[$((16 + b))]}"
-        done
+        printf "%sThrottling status could not be read ('vcgencmd get_throttled' failed).%s\n" "$YELLOW" "$NC"
     fi
     true
 fi
