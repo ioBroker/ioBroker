@@ -115,31 +115,43 @@ get_install_info() {
     # 1) Birth time of the root inode (epoch seconds; "-", "0" or empty = not available)
     local btime
     btime=$(stat -c %W / 2>/dev/null)
-    [[ "$btime" =~ ^[0-9]+$ && "$btime" -gt 0 ]] && { echo "$btime birthtime"; return; }
+    [[ "$btime" =~ ^[0-9]+$ && "$btime" -gt 0 ]] && {
+        echo "$btime birthtime"
+        return
+    }
 
     # 2) Arch-based systems: first pacman.log entry ≈ installation date
     local first_log ts
     first_log=$(head -n1 /var/log/pacman.log 2>/dev/null)
     if [[ "$first_log" =~ ^\[([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:+-]+)\] ]]; then
         ts=$(date -d "${BASH_REMATCH[1]}" +%s 2>/dev/null)
-        [[ -n "$ts" ]] && { echo "$ts pacmanlog"; return; }
+        [[ -n "$ts" ]] && {
+            echo "$ts pacmanlog"
+            return
+        }
     fi
 
     # 2b) Debian-based systems: first entry of the oldest dpkg.log ≈ installation date
     local dpkg_oldest first_line
-    dpkg_oldest=$(ls -v1 /var/log/dpkg.log* 2>/dev/null | tail -n1)
+    dpkg_oldest=$(find /var/log -maxdepth 1 -name 'dpkg.log*' | sort -V | tail -n1)
     if [[ -n "$dpkg_oldest" ]]; then
         first_line=$(zcat -f "$dpkg_oldest" 2>/dev/null | head -n1)
         if [[ "$first_line" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}[[:space:]][0-9]{2}:[0-9]{2}:[0-9]{2}) ]]; then
             ts=$(date -d "${BASH_REMATCH[1]}" +%s 2>/dev/null)
-            [[ -n "$ts" ]] && { echo "$ts dpkglog"; return; }
+            [[ -n "$ts" ]] && {
+                echo "$ts dpkglog"
+                return
+            }
         fi
     fi
 
     # 3) Oldest file in /etc (birth time), also works on copied systems
     local oldest
     oldest=$(stat -c '%W %n' /etc/* 2>/dev/null | awk '$1>0' | sort -n | head -n1 | cut -d' ' -f1)
-    [[ -n "$oldest" ]] && { echo "$oldest etc-birthtime"; return; }
+    [[ -n "$oldest" ]] && {
+        echo "$oldest etc-birthtime"
+        return
+    }
 
     # 4) Last resort: mtime of / - unreliable, therefore only the final fallback
     local mtime_root
@@ -303,11 +315,11 @@ printf "\n%s%s%s\n" "Userland        : " "$(getconf LONG_BIT)" "bit"
 if [[ -n "$install_timestamp" ]] && ((days_since_install >= 0 && days_since_install < 36525)); then # 100 Jahre als Obergrenze
     if [[ "$SKRPTLANG" == "--de" ]]; then
         case "$install_method" in
-            pacmanlog)     note=" (ermittelt über pacman.log)" ;;
-            dpkglog)       note=" (ermittelt über dpkg-Log)" ;;
-            etc-birthtime) note=" (geschätzt: älteste Datei in /etc)" ;;
-            root-mtime)    note=" (grobe Schätzung: mtime von /)" ;;
-            *)             note="" ;;
+        pacmanlog) note=" (ermittelt über pacman.log)" ;;
+        dpkglog) note=" (ermittelt über dpkg-Log)" ;;
+        etc-birthtime) note=" (geschätzt: älteste Datei in /etc)" ;;
+        root-mtime) note=" (grobe Schätzung: mtime von /)" ;;
+        *) note="" ;;
         esac
         if [[ "$install_method" == "dpkglog" ]]; then
             INSTALL_STATUS="Das System wurde vor mindestens $days_since_install Tagen installiert (am oder vor dem $(date -d "@$install_timestamp" +%d.%m.%Y))$note."
@@ -316,11 +328,11 @@ if [[ -n "$install_timestamp" ]] && ((days_since_install >= 0 && days_since_inst
         fi
     else
         case "$install_method" in
-            pacmanlog)     note=" (determined via pacman.log)" ;;
-            dpkglog)       note=" (determined via dpkg log)" ;;
-            etc-birthtime) note=" (estimated: oldest file in /etc)" ;;
-            root-mtime)    note=" (rough estimate: mtime of /)" ;;
-            *)             note="" ;;
+        pacmanlog) note=" (determined via pacman.log)" ;;
+        dpkglog) note=" (determined via dpkg log)" ;;
+        etc-birthtime) note=" (estimated: oldest file in /etc)" ;;
+        root-mtime) note=" (rough estimate: mtime of /)" ;;
+        *) note="" ;;
         esac
         if [[ "$install_method" == "dpkglog" ]]; then
             INSTALL_STATUS="System was installed at least $days_since_install days ago (on or before $(date -d "@$install_timestamp" +%Y-%m-%d))$note."
@@ -369,27 +381,27 @@ fi
 if [[ "$CPU_TEMP" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
     TEMPCAT=$(awk -v t="$CPU_TEMP" 'BEGIN{print (t>=80)?"crit":(t>=70)?"warn":"ok"}')
     case "$TEMPCAT" in
-        crit)
-            if [[ "$SKRPTLANG" == "--de" ]]; then
-                printf "%b%s%s%s°C%s\n" "$RED" "CPU-Temperatur   : " "$CPU_TEMP" " - KRITISCH, Kühlung/Lüftung prüfen!" "$NC"
-            else
-                printf "%b%s%s%s°C%s\n" "$RED" "CPU temperature  : " "$CPU_TEMP" " - CRITICAL, cooling/airflow check required!" "$NC"
-            fi
-            ;;
-        warn)
-            if [[ "$SKRPTLANG" == "--de" ]]; then
-                printf "%b%s%s%s°C%s\n" "$YELLOW" "CPU-Temperatur   : " "$CPU_TEMP" " - erhöht, bitte im Auge behalten" "$NC"
-            else
-                printf "%b%s%s%s°C%s\n" "$YELLOW" "CPU temperature  : " "$CPU_TEMP" " - elevated, keep an eye on it" "$NC"
-            fi
-            ;;
-        *)
-            if [[ "$SKRPTLANG" == "--de" ]]; then
-                printf "%s%s°C\n" "CPU-Temperatur   : " "$CPU_TEMP"
-            else
-                printf "%s%s°C\n" "CPU temperature  : " "$CPU_TEMP"
-            fi
-            ;;
+    crit)
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "%b%s%s%s°C%s\n" "$RED" "CPU-Temperatur   : " "$CPU_TEMP" " - KRITISCH, Kühlung/Lüftung prüfen!" "$NC"
+        else
+            printf "%b%s%s%s°C%s\n" "$RED" "CPU temperature  : " "$CPU_TEMP" " - CRITICAL, cooling/airflow check required!" "$NC"
+        fi
+        ;;
+    warn)
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "%b%s%s%s°C%s\n" "$YELLOW" "CPU-Temperatur   : " "$CPU_TEMP" " - erhöht, bitte im Auge behalten" "$NC"
+        else
+            printf "%b%s%s%s°C%s\n" "$YELLOW" "CPU temperature  : " "$CPU_TEMP" " - elevated, keep an eye on it" "$NC"
+        fi
+        ;;
+    *)
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "%s%s°C\n" "CPU-Temperatur   : " "$CPU_TEMP"
+        else
+            printf "%s%s°C\n" "CPU temperature  : " "$CPU_TEMP"
+        fi
+        ;;
     esac
 fi
 
@@ -921,7 +933,7 @@ NEWESTBACKUPFILE=$(find /opt/iobroker/backups/ -type f -exec stat -c '%Y %n' {} 
 if [[ -n "$NEWESTBACKUPFILE" ]]; then
     BACKUPTS=${NEWESTBACKUPFILE%% *}
     BACKUPFILE=${NEWESTBACKUPFILE#* }
-    BACKUPAGE=$(( ($(date +%s) - BACKUPTS) / 86400 ))
+    BACKUPAGE=$((($(date +%s) - BACKUPTS) / 86400))
     if ((BACKUPAGE > 7)); then
         if [[ "$SKRPTLANG" == "--de" ]]; then
             printf "%b%s%d%s%b\n" "$YELLOW" "Das letzte lokale Backup ist " "$BACKUPAGE" " Tage alt: $BACKUPFILE - bitte die Backup-Konfiguration prüfen!" "$NC"
@@ -1536,12 +1548,12 @@ if ((${#EXISTINGLOGS[@]} > 0)); then
         # 1 = no matching lines, 2 = write error).
         { for f in "${EXISTINGLOGS[@]}"; do
             case "$f" in
-                *.gz) gzip -dc -- "$f" 2>/dev/null ;;
-                *) cat -- "$f" 2>/dev/null ;;
+            *.gz) gzip -dc -- "$f" 2>/dev/null ;;
+            *) cat -- "$f" 2>/dev/null ;;
             esac
-          done | sed "s/${ESEQ}\[[0-9;]*m//g" \
-            | grep -aP -- ' - (?:error|warn): |started with pid|restart loop detected|\x00' > "$TMPLOG" 2>/dev/null; }
-        if (( $? <= 1 )); then
+        done | sed "s/${ESEQ}\[[0-9;]*m//g" |
+            grep -aP -- ' - (?:error|warn): |started with pid|restart loop detected|\x00' >"$TMPLOG" 2>/dev/null; }
+        if (($? <= 1)); then
             LOGWRITEOK=1
         fi
     fi
@@ -1880,4 +1892,3 @@ else
     printf "\n%s\n\n" "=== Mark text until here for copying ==="
 fi
 exit
-
