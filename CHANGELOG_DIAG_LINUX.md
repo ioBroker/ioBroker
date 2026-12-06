@@ -1,4 +1,7 @@
 # Changelog for Linux-Diag-Script
+## 2026-12-07
+* Fixed shellcheck SC2012 warning in installation date detection
+
 ## 2026-12-06
 * Raspberry throttling check: 'vcgencmd get_throttled' is now run with stderr suppressed, and its output is only decoded when it has the form `throttled=0x<hex>`. If vcgencmd prints an error message instead (e.g. no permission to access /dev/vcio, or it fails inside a container), the section reports that the throttling status could not be read, instead of aborting with a bash arithmetic error ("value too great for base", error token "16#Can...") and instead of claiming that no throttling issues were detected.
 
