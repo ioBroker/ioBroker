@@ -1,4 +1,7 @@
 # Changelog for Linux-Diag-Script
+## 2026-12-19
+* Added hostname check for RFC 952 / RFC 1123 compliance (LDH rule: letters, digits and hyphens only, no leading/trailing hyphen per label, max. 63 characters per label, optional trailing dot tolerated): a non-compliant hostname (most notably with an '_', frequently seen in Docker installations) triggers a red warning with a hint to ERR_SSL_SERVER_CERT_BAD_FORMAT caused by the standard certificate, plus remediation hints (hostnamectl set-hostname natively, 'hostname:' in compose or '--hostname' for Docker, recreate the container); an empty hostname triggers a yellow warning. Valid hostnames produce no output to keep the diag noise-free.
+
 ## 2026-12-07
 * Fixed shellcheck SC2012 warning in installation date detection
 

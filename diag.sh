@@ -11,7 +11,7 @@
 #
 # THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-SKRIPTV="2026-12-07" #version of this script
+SKRIPTV="2026-12-19" #version of this script
 
 # written to help getting information about the environment the ioBroker installation is running in
 
@@ -362,7 +362,38 @@ check_architecture() {
     fi
 }
 
+# Check whether the hostname is a valid RFC 952 / RFC 1123 hostname.
+# LDH rule: letters, digits and hyphens only; a label must not start or end
+# with a hyphen and must not be longer than 63 characters. An '_' (frequently
+# found in Docker installations or manually set names) is NOT allowed and can
+# break e.g. TLS certificate generation (ERR_SSL_SERVER_CERT_BAD_FORMAT).
+check_hostname() {
+    local hn="${HOST%.}" label valid=1
+    if [[ -z "$hn" ]]; then
+        printf "\n%b%s%b\n" "$YELLOW" "Hostname is empty and should be set to a valid name (RFC 952 / RFC 1123)." "$NC"
+        return
+    fi
+    local IFS=.
+    for label in $hn; do
+        [[ "$label" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] || valid=0
+    done
+    if ((valid == 1)); then
+        return # silently OK
+    fi
+    if [[ "$SKRPTLANG" == "--de" ]]; then
+        printf "\n%b%s%s%b\n" "$RED" "Der Hostname '$HOST' ist nicht RFC 952 / RFC 1123 konform (erlaubt: Buchstaben, Ziffern und '-', kein '-' am Label-Anfang/-Ende, max. 63 Zeichen je Label)." "$NC"
+        printf "%s\n" "Nicht standardkonforme Hostnamen (häufig mit '_' in Docker-Installationen) verursachen z. B. Probleme mit TLS-Zertifikaten (ERR_SSL_SERVER_CERT_BAD_FORMAT)."
+        printf "%s\n" "Bitte den Hostnamen anpassen (native: 'sudo hostnamectl set-hostname <name>' / Docker: 'hostname:' in der Compose bzw. '--hostname' beim 'docker run'; Container danach neu erstellen)."
+    else
+        printf "\n%b%s%s%b\n" "$RED" "The hostname '$HOST' is not RFC 952 / RFC 1123 compliant (allowed: letters, digits and '-', no leading/trailing '-', max. 63 characters per label)." "$NC"
+        printf "%s\n" "Non-compliant hostnames (frequently containing '_' in Docker installations) cause e.g. TLS certificate issues (ERR_SSL_SERVER_CERT_BAD_FORMAT)."
+        printf "%s\n" "Please change the hostname (native: 'sudo hostnamectl set-hostname <name>' / Docker: 'hostname:' in compose or '--hostname' with 'docker run'; recreate the container afterwards)."
+    fi
+}
+
 check_architecture
+
+check_hostname
 
 printf "\n%s\n" "Systemuptime and Load:"
 uptime
@@ -1360,6 +1391,8 @@ if [[ $NODENOTCORR -eq 0 ]]; then
 fi
 
 check_architecture
+
+check_hostname
 
 printf "\n\n%b%s%b" "$HEADLINE" "*** ioBroker-Installation ***" "$NC"
 printf "\n%b%s%b\n" "$GREEN" "ioBroker Status" "$NC"
