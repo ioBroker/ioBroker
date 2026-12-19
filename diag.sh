@@ -391,9 +391,138 @@ check_hostname() {
     fi
 }
 
+# Check whether the hostname can be resolved locally. An unresolvable hostname
+# breaks e.g. 'sudo' ("unable to resolve host ...") and several TLS checks.
+check_hosts() {
+    [[ -z "$HOST" ]] && return
+    local resolved
+    if command -v getent >/dev/null 2>&1; then
+        resolved=$(getent hosts "$HOST")
+    else
+        resolved=$(grep -w -- "$HOST" /etc/hosts 2>/dev/null)
+    fi
+    [[ -n "$resolved" ]] && return
+    if [[ "$SKRPTLANG" == "--de" ]]; then
+        printf "\n%b%s%b\n" "$RED" "Der Hostname '$HOST' ist lokal nicht auflösbar. Das führt z. B. zu 'sudo: unable to resolve host'." "$NC"
+        printf "%s\n" "Bitte den Hostnamen in /etc/hosts eintragen (Debian-Konvention: '127.0.1.1 $HOST', alternativ '127.0.0.1 $HOST')."
+    else
+        printf "\n%b%s%b\n" "$RED" "The hostname '$HOST' cannot be resolved locally. This leads to e.g. 'sudo: unable to resolve host'." "$NC"
+        printf "%s\n" "Please add the hostname to /etc/hosts (Debian convention: '127.0.1.1 $HOST', alternatively '127.0.0.1 $HOST')."
+    fi
+}
+
+# RFC 1123: an FQDN must not exceed 253 characters. Warn as well when no FQDN
+# can be determined at all, because sudo, TLS and mail rely on it.
+check_fqdn() {
+    local hn="${HOST%.}"
+    [[ -z "$hn" ]] && return
+    if ((${#hn} > 253)); then
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "\n%b%s%b\n" "$RED" "Der Hostname überschreitet die maximale Länge von 253 Zeichen (RFC 1123)." "$NC"
+        else
+            printf "\n%b%s%b\n" "$RED" "The hostname exceeds the maximum length of 253 characters (RFC 1123)." "$NC"
+        fi
+    elif ! hostname -f >/dev/null 2>&1; then
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "\n%b%s%b\n" "$YELLOW" "Der Hostname kann nicht zu einem vollqualifizierten Domänennamen (FQDN) aufgelöst werden. Bitte /etc/hosts prüfen." "$NC"
+        else
+            printf "\n%b%s%b\n" "$YELLOW" "The hostname cannot be resolved to a fully qualified domain name (FQDN). Please check /etc/hosts." "$NC"
+        fi
+    fi
+}
+
+# Check whether the locale referenced in /etc/default/locale is generated.
+# A missing locale causes e.g. 'perl: warning: Setting locale failed' and npm
+# installation errors.
+check_locale() {
+    [[ -f /etc/default/locale ]] || return
+    local lang short
+    lang=$(grep -oP '^LANG="?\K[^"]*' /etc/default/locale)
+    [[ -z "$lang" || "$lang" == "C" || "$lang" == "C.UTF-8" ]] && return
+    short="${lang%%.*}"
+    short="${short,,}"
+    if ! locale -a 2>/dev/null | awk -F. '{ print tolower($1) }' | grep -qxF -- "$short"; then
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "\n%b%s%b\n" "$RED" "Die Locale '$lang' ist in /etc/default/locale gesetzt, aber nicht generiert ('perl: warning: Setting locale failed')." "$NC"
+            printf "%s\n" "Bitte die Locale generieren ('sudo dpkg-reconfigure locales' bzw. 'sudo locale-gen') oder per 'iobroker fix' setzen lassen."
+        else
+            printf "\n%b%s%b\n" "$RED" "The locale '$lang' is set in /etc/default/locale but not generated ('perl: warning: Setting locale failed')." "$NC"
+            printf "%s\n" "Please generate the locale ('sudo dpkg-reconfigure locales' or 'sudo locale-gen') or set it via 'iobroker fix'."
+        fi
+    fi
+}
+
+# Check the ioBroker installation path for special characters (umlauts,
+# spaces, ...). They break adapter installations and npm.
+check_path() {
+    local iob iobdir
+    iob=$(command -v iobroker 2>/dev/null || command -v iob 2>/dev/null)
+    [[ -z "$iob" ]] && return
+    iobdir=$(dirname "$(readlink -f "$iob")")
+    if [[ ! "$iobdir" =~ ^[A-Za-z0-9/._-]+$ ]]; then
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "\n%b%s%b\n" "$RED" "Der ioBroker-Installationspfad '$iobdir' enthält Sonderzeichen (Umlaute, Leerzeichen o. ä.). Das kann Adapter-Installationen und npm stören." "$NC"
+        else
+            printf "\n%b%s%b\n" "$RED" "The ioBroker installation path '$iobdir' contains special characters (umlauts, spaces etc.). This can break adapter installations and npm." "$NC"
+        fi
+    elif [[ "$iobdir" != /opt/iobroker* ]]; then
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "\n%b%s%b\n" "$YELLOW" "ioBroker ist nicht unter /opt/iobroker installiert (gefunden: '$iobdir'). Abweichende Pfade sind nicht die getestete Standardkonfiguration." "$NC"
+        else
+            printf "\n%b%s%b\n" "$YELLOW" "ioBroker is not installed under /opt/iobroker (found: '$iobdir'). Non-standard paths are not the tested default configuration." "$NC"
+        fi
+    fi
+}
+
+# Check whether the system clock is synchronized (NTP). A drifting clock
+# breaks TLS handshakes, token validations and schedules.
+check_ntp() {
+    [[ -f "$DOCKER" ]] && return # a container shares the host clock
+    command -v timedatectl >/dev/null 2>&1 || return
+    [[ $(ps -p 1 -o comm=) == "systemd" ]] || return
+    if [[ $(timedatectl show -p NTPSynchronized --value 2>/dev/null) == "no" ]]; then
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "\n%b%s%b\n" "$RED" "Die Systemzeit ist nicht synchronisiert (kein NTP). Das kann TLS-Verbindungen, Token-Prüfungen und Zeitpläne stören." "$NC"
+            printf "%s\n" "Bitte Zeitsynchronisierung aktivieren, z. B. mit 'sudo timedatectl set-ntp true'."
+        else
+            printf "\n%b%s%b\n" "$RED" "The system clock is not synchronized (no NTP). This can break TLS connections, token validations and schedules." "$NC"
+            printf "%s\n" "Please enable time synchronization, e.g. with 'sudo timedatectl set-ntp true'."
+        fi
+    fi
+}
+
+# Check whether the usernames follow the Debian/POSIX conventions (useradd(8)):
+# lowercase letters, digits, hyphens and underscores, must start with a
+# lowercase letter or underscore, max. 32 characters. Unlike in hostnames an
+# '_' is allowed here; capital letters and umlauts however regularly break
+# scripts and 'sudo -u' handling.
+check_username() {
+    local users=("$(whoami)") u
+    [[ -n "${IOUSER:-}" ]] && users+=("$IOUSER")
+    for u in "${users[@]}"; do
+        if [[ ! "$u" =~ ^[a-z_][a-z0-9_-]{0,31}[$]?$ ]]; then
+            if [[ "$SKRPTLANG" == "--de" ]]; then
+                printf "\n%b%s%b\n" "$YELLOW" "Der Benutzername '$u' entspricht nicht den üblichen Konventionen (Kleinbuchstaben, Ziffern, '-' und '_', kein Großbuchstabe am Anfang, max. 32 Zeichen). Großbuchstaben und Umlaute im Benutzernamen verursachen regelmäßig Probleme in Skripten und bei 'sudo -u'." "$NC"
+            else
+                printf "\n%b%s%b\n" "$YELLOW" "The username '$u' does not follow the usual conventions (lowercase letters, digits, '-' and '_', no leading capital letter, max. 32 characters). Capital letters and umlauts in usernames regularly cause issues in scripts and with 'sudo -u'." "$NC"
+            fi
+        fi
+    done
+}
+
 check_architecture
 
 check_hostname
+
+check_hosts
+
+check_fqdn
+
+check_locale
+
+check_path
+
+check_ntp
 
 printf "\n%s\n" "Systemuptime and Load:"
 uptime
@@ -819,6 +948,9 @@ else
         printf "\n%s" "Run 'iobroker fix' or use the system tools to create a user."
     fi
 fi
+
+check_username
+
 printf "\n\n%b%s%b" "$HEADLINE" "*** DISPLAY-SERVER SETUP ***" "$NC"
 
 if [ -n "$WAYLAND_DISPLAY" ]; then
@@ -1393,6 +1525,16 @@ fi
 check_architecture
 
 check_hostname
+
+check_hosts
+
+check_fqdn
+
+check_locale
+
+check_path
+
+check_ntp
 
 printf "\n\n%b%s%b" "$HEADLINE" "*** ioBroker-Installation ***" "$NC"
 printf "\n%b%s%b\n" "$GREEN" "ioBroker Status" "$NC"
