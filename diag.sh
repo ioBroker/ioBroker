@@ -381,11 +381,11 @@ check_hostname() {
         return # silently OK
     fi
     if [[ "$SKRPTLANG" == "--de" ]]; then
-        printf "\n%b%s%s%b\n" "$RED" "Der Hostname '$HOST' ist nicht RFC 952 / RFC 1123 konform (erlaubt: Buchstaben, Ziffern und '-', kein '-' am Label-Anfang/-Ende, max. 63 Zeichen je Label)." "$NC"
+        printf "\n%b%s%b\n" "$RED" "Der Hostname '$HOST' ist nicht RFC 952 / RFC 1123 konform (erlaubt: Buchstaben, Ziffern und '-', kein '-' am Label-Anfang/-Ende, max. 63 Zeichen je Label)." "$NC"
         printf "%s\n" "Nicht standardkonforme Hostnamen (häufig mit '_' in Docker-Installationen) verursachen z. B. Probleme mit TLS-Zertifikaten (ERR_SSL_SERVER_CERT_BAD_FORMAT)."
         printf "%s\n" "Bitte den Hostnamen anpassen (native: 'sudo hostnamectl set-hostname <name>' / Docker: 'hostname:' in der Compose bzw. '--hostname' beim 'docker run'; Container danach neu erstellen)."
     else
-        printf "\n%b%s%s%b\n" "$RED" "The hostname '$HOST' is not RFC 952 / RFC 1123 compliant (allowed: letters, digits and '-', no leading/trailing '-', max. 63 characters per label)." "$NC"
+        printf "\n%b%s%b\n" "$RED" "The hostname '$HOST' is not RFC 952 / RFC 1123 compliant (allowed: letters, digits and '-', no leading/trailing '-', max. 63 characters per label)." "$NC"
         printf "%s\n" "Non-compliant hostnames (frequently containing '_' in Docker installations) cause e.g. TLS certificate issues (ERR_SSL_SERVER_CERT_BAD_FORMAT)."
         printf "%s\n" "Please change the hostname (native: 'sudo hostnamectl set-hostname <name>' / Docker: 'hostname:' in compose or '--hostname' with 'docker run'; recreate the container afterwards)."
     fi
