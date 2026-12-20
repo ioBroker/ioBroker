@@ -370,7 +370,11 @@ check_architecture() {
 check_hostname() {
     local hn="${HOST%.}" label valid=1
     if [[ -z "$hn" ]]; then
-        printf "\n%b%s%b\n" "$YELLOW" "Hostname is empty and should be set to a valid name (RFC 952 / RFC 1123)." "$NC"
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "\n%b%s%b\n" "$YELLOW" "Der Hostname ist leer und sollte auf einen gültigen Namen gesetzt werden (RFC 952 / RFC 1123)." "$NC"
+        else
+            printf "\n%b%s%b\n" "$YELLOW" "Hostname is empty and should be set to a valid name (RFC 952 / RFC 1123)." "$NC"
+        fi
         return
     fi
     local IFS=.
@@ -411,18 +415,14 @@ check_hosts() {
     fi
 }
 
-# RFC 1123: an FQDN must not exceed 253 characters. Warn as well when no FQDN
-# can be determined at all, because sudo, TLS and mail rely on it.
+# Warn when no FQDN can be determined at all, because sudo, TLS and mail rely
+# on it. (A total-length check is unnecessary here: 'uname -n' is limited to
+# 64 bytes by the kernel, so the RFC 1123 limit of 253 characters cannot be
+# exceeded anyway.)
 check_fqdn() {
     local hn="${HOST%.}"
     [[ -z "$hn" ]] && return
-    if ((${#hn} > 253)); then
-        if [[ "$SKRPTLANG" == "--de" ]]; then
-            printf "\n%b%s%b\n" "$RED" "Der Hostname überschreitet die maximale Länge von 253 Zeichen (RFC 1123)." "$NC"
-        else
-            printf "\n%b%s%b\n" "$RED" "The hostname exceeds the maximum length of 253 characters (RFC 1123)." "$NC"
-        fi
-    elif ! hostname -f >/dev/null 2>&1; then
+    if ! hostname -f >/dev/null 2>&1; then
         if [[ "$SKRPTLANG" == "--de" ]]; then
             printf "\n%b%s%b\n" "$YELLOW" "Der Hostname kann nicht zu einem vollqualifizierten Domänennamen (FQDN) aufgelöst werden. Bitte /etc/hosts prüfen." "$NC"
         else
@@ -453,12 +453,19 @@ check_locale() {
 }
 
 # Check the ioBroker installation path for special characters (umlauts,
-# spaces, ...). They break adapter installations and npm.
+# spaces, ...). They break adapter installations and npm. The real path is
+# taken from the working directory of the running js-controller process,
+# because /usr/bin/iobroker is a wrapper script written by the installer
+# (not a symlink into the installation) and cannot be resolved via readlink.
 check_path() {
-    local iob iobdir
-    iob=$(command -v iobroker 2>/dev/null || command -v iob 2>/dev/null)
-    [[ -z "$iob" ]] && return
-    iobdir=$(dirname "$(readlink -f "$iob")")
+    local iobdir pid
+    if pid=$(pgrep -f iobroker.js-controller | head -n1) && [[ -n "$pid" ]]; then
+        iobdir=$(readlink "/proc/$pid/cwd" 2>/dev/null)
+    fi
+    if [[ -z "${iobdir:-}" ]]; then
+        # js-controller not running: fall back to the default directory
+        [[ -d /opt/iobroker ]] && iobdir=/opt/iobroker || return
+    fi
     if [[ ! "$iobdir" =~ ^[A-Za-z0-9/._-]+$ ]]; then
         if [[ "$SKRPTLANG" == "--de" ]]; then
             printf "\n%b%s%b\n" "$RED" "Der ioBroker-Installationspfad '$iobdir' enthält Sonderzeichen (Umlaute, Leerzeichen o. ä.). Das kann Adapter-Installationen und npm stören." "$NC"
@@ -482,10 +489,10 @@ check_ntp() {
     [[ $(ps -p 1 -o comm=) == "systemd" ]] || return
     if [[ $(timedatectl show -p NTPSynchronized --value 2>/dev/null) == "no" ]]; then
         if [[ "$SKRPTLANG" == "--de" ]]; then
-            printf "\n%b%s%b\n" "$RED" "Die Systemzeit ist nicht synchronisiert (kein NTP). Das kann TLS-Verbindungen, Token-Prüfungen und Zeitpläne stören." "$NC"
+            printf "\n%b%s%b\n" "$YELLOW" "Die Systemzeit ist nicht synchronisiert (kein NTP). Das kann TLS-Verbindungen, Token-Prüfungen und Zeitpläne stören. Kurz nach einem Neustart ist das temporär normal." "$NC"
             printf "%s\n" "Bitte Zeitsynchronisierung aktivieren, z. B. mit 'sudo timedatectl set-ntp true'."
         else
-            printf "\n%b%s%b\n" "$RED" "The system clock is not synchronized (no NTP). This can break TLS connections, token validations and schedules." "$NC"
+            printf "\n%b%s%b\n" "$YELLOW" "The system clock is not synchronized (no NTP). This can break TLS connections, token validations and schedules. Right after a reboot this is temporarily normal." "$NC"
             printf "%s\n" "Please enable time synchronization, e.g. with 'sudo timedatectl set-ntp true'."
         fi
     fi
