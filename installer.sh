@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Increase this version number whenever you update the installer
-INSTALLER_VERSION="2026-11-09" # format YYYY-MM-DD
+INSTALLER_VERSION="2026-12-21" # format YYYY-MM-DD
 
 # Check if this is a pure 64bit architecture
 
@@ -617,10 +617,8 @@ elif [ "$INITSYSTEM" = "systemd" ]; then
     fi
     $SUDOX chmod 644 $SERVICE_FILENAME
     $SUDOX systemctl daemon-reload
+    # Enable autostart only, the service is started at the end, see there
     $SUDOX systemctl enable iobroker.service
-    if [ "$SKIP_IOBROKER_START" != "true" ]; then
-        $SUDOX systemctl start iobroker.service
-    fi
     echo "Autostart enabled!"
     echo "Autostart: systemd" >>"$INSTALLER_INFO_FILE"
 
@@ -686,10 +684,10 @@ elif [ "$INITSYSTEM" = "rc.d" ]; then
     $SUDOX touch "$PIDFILE"
     $SUDOX chown "$IOB_USER":"$IOB_USER" "$PIDFILE"
 
-    # Enable autostart only. The service itself is started further below, after
-    # fix_dir_permissions: unlike the systemd unit, which carries Restart=on-failure,
-    # rc.d has no supervision, so a controller started before the ownership of the
-    # installation is changed under it dies and never comes back.
+    # Enable autostart only, the service is started at the end, see there. Unlike the
+    # systemd unit, which carries Restart=on-failure, rc.d has no supervision, so a
+    # controller started before the ownership of the installation is changed under it
+    # dies and never comes back.
     sysrc iobroker_enable=YES
 
     echo "Autostart enabled!"
@@ -731,14 +729,11 @@ elif [ "$INITSYSTEM" = "launchctl" ]; then
     # Create the startup file, give it the correct permissions and start ioBroker
     echo "$PLIST_FILE" >"$SERVICE_FILENAME"
 
-    # Enable startup and start the service
+    # Unload a service of a previous installation. The new one is loaded at the end, see there
     launchctl list ${PLIST_FILE_LABEL} &>/dev/null
     if [ $? -eq 0 ]; then
         echo "Reloading service ${PLIST_FILE_LABEL}"
         launchctl unload -w $SERVICE_FILENAME
-    fi
-    if [ "$SKIP_IOBROKER_START" != "true" ]; then
-        launchctl load -w $SERVICE_FILENAME
     fi
 
     echo "Autostart enabled!"
@@ -779,13 +774,13 @@ if [ "$HOST_PLATFORM" != "osx" ]; then
 fi
 
 # Create the controller settings before anything starts the service.
-# The rc.d script runs "iobroker start", i.e. the CLI, and that reads
-# iobroker-data/iobroker.json before it does anything - but nothing ever created that
-# file. Under systemd the unit launches controller.js directly and it initialises the
-# settings itself, so Linux only ever worked by that side effect and FreeBSD, which has
-# no such unit, failed with "Please call 'iobroker setup first' to initialize the
-# settings." Run it explicitly, after fix_dir_permissions so the file is owned by
-# $IOB_USER and the controller can still write to it.
+# Up to js-controller 7 its install script ran "setup first" during "npm i". Version 8 has
+# no install script (npm 12 does not run those of dependencies any more), the controller
+# runs "setup first" on its first start instead. So the service must not run yet: if both
+# open the databases at the same moment, one fails with "Failed to lock DB file".
+# The rc.d script and launchctl run "iobroker start", i.e. the CLI, which needs
+# iobroker-data/iobroker.json before it does anything. Run it after fix_dir_permissions,
+# so the file is owned by $IOB_USER and the controller can still write to it.
 if [ ! -f "$IOB_DIR/iobroker-data/iobroker.json" ]; then
     echo "Initializing the ioBroker settings..."
     # unquoted on purpose: IOB_NODE_CMDLINE may carry a sudo prefix
@@ -823,24 +818,23 @@ if [ "$INSTALL_REDIS" = "true" ]; then
         printf '%s\n' "$SETUP_OUTPUT" >&2
         exit 1
     fi
-    # systemd and launchctl already started the service with the default file
-    # backend, so restart it to pick up the Redis configuration. rc.d is started
-    # below, after this block.
-    if [ "$SKIP_IOBROKER_START" != "true" ]; then
-        if [ "$INITSYSTEM" = "systemd" ]; then
-            $SUDOX systemctl restart iobroker.service
-        elif [ "$INITSYSTEM" = "launchctl" ]; then
-            launchctl unload -w "$SERVICE_FILENAME" &>/dev/null
-            launchctl load -w "$SERVICE_FILENAME"
-        fi
+fi
+
+# Start the service only here, on every init system: the settings and the databases are
+# initialized, the ownership of the installation is final, and with --redis the
+# configuration points to Redis already.
+if [ "$SKIP_IOBROKER_START" != "true" ]; then
+    if [ "$INITSYSTEM" = "systemd" ]; then
+        # restart also starts a stopped service, and picks up the new files and settings
+        # if the installer runs over an installation whose service is running
+        $SUDOX systemctl restart iobroker.service
+    elif [ "$INITSYSTEM" = "launchctl" ]; then
+        launchctl load -w "$SERVICE_FILENAME"
+    elif [ "$INITSYSTEM" = "rc.d" ]; then
+        service iobroker start
     fi
 fi
 
-# Started here, not next to sysrc above, so the ownership of the installation is final
-# before the controller touches it. See the comment in the rc.d block.
-if [ "$INITSYSTEM" = "rc.d" ] && [ "$SKIP_IOBROKER_START" != "true" ]; then
-    service iobroker start
-fi
 # Force npm to run as iobroker when inside IOB_DIR
 if [[ "$IS_ROOT" != true && "$USER" != "$IOB_USER" ]]; then
     change_npm_command_user

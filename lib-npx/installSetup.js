@@ -13,14 +13,9 @@
 'use strict';
 
 const path = require('node:path');
-const { execSync } = require('node:child_process');
+const { execFileSync, execSync } = require('node:child_process');
 
 const fs = require('fs-extra');
-const yargs = require('yargs')
-    .usage(`Commands:\n$0 [--objects <host>] [--states <host>] [custom]\n`)
-    .default('objects', '127.0.0.1')
-    .default('states', '127.0.0.1')
-    .default('lang', 'en');
 
 const tools = require('./tools.js');
 
@@ -177,7 +172,6 @@ function log(text) {
  * @param {function} callback
  */
 function setup(callback) {
-    let config;
     const platform = require('node:os').platform();
 
     // We no longer create package.json and delete package-lock.json here
@@ -188,18 +182,13 @@ function setup(callback) {
     log('All packages installed. Execute install.');
     if (!fs.existsSync(path.join(rootDir, 'iobroker-data', 'iobroker.json'))) {
         if (fs.existsSync(path.join(controllerDir, 'conf', 'iobroker-dist.json'))) {
+            // Up to js-controller 7 its install script ran "setup first" during "npm install". Version 8 has no
+            // install script anymore, so create iobroker.json and the databases here, before the service is started.
+            // Call the CLI directly: iob.bat is written only later, by setupWindows()
             log('Create iobroker.json');
-            config = require(path.join(controllerDir, 'conf', 'iobroker-dist.json'));
-            console.log('creating conf/iobroker.json');
-            config.objects.host = yargs.argv.objects || '127.0.0.1';
-            config.states.host = yargs.argv.states || '127.0.0.1';
-            config.dataDir = path.join(process.cwd(), 'iobroker-data');
-            // Create default data dir
-            fs.ensureDirSync(config.dataDir);
-            fs.writeFileSync(path.join(process.cwd(), 'iobroker-data/iobroker.json'), JSON.stringify(config, null, 2));
-            execSync('iob rebuild', {
+            execFileSync(process.execPath, [path.join(rootDir, jsControllerMainModule), 'setup', 'first'], {
                 stdio: 'inherit',
-                cwd: process.cwd(),
+                cwd: rootDir,
             });
         } else {
             console.log(`Could not find "${controllerDir}/conf/iobroker-dist.json". Possible iobroker.js-controller was not installed`);
