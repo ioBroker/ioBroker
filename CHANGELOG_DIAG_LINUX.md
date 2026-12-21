@@ -1,7 +1,59 @@
 # Changelog for Linux-Diag-Script
 
-## 2026-10-02
-* Removed the --allow-root option; run ioBroker commands as the iobroker user instead (sudo -u iobroker iob ...)
+## 2026-12-21
+* Removed the `--allow-root` option. As root the script now stops with an error (except in the Docker image) instead of printing a warning: `iob` refuses to run as root, so the report would come out empty. Use a normal user that is a member of the iobroker group
+
+## 2026-12-19
+* Added hostname check for RFC 952 / RFC 1123 compliance (LDH rule: letters, digits and hyphens only, no leading/trailing hyphen per label, max. 63 characters per label, optional trailing dot tolerated): a non-compliant hostname (most notably with an '_', frequently seen in Docker installations) triggers a red warning with a hint to ERR_SSL_SERVER_CERT_BAD_FORMAT caused by the standard certificate, plus remediation hints (hostnamectl set-hostname natively, 'hostname:' in compose or '--hostname' for Docker, recreate the container); an empty hostname triggers a yellow warning. Valid hostnames produce no output to keep the diag noise-free.
+* Added local hostname resolution check: a hostname that cannot be resolved locally (getent hosts, /etc/hosts fallback) triggers a red warning, since it leads to e.g. 'sudo: unable to resolve host'; remediation hint: Debian convention '127.0.1.1 <hostname>' in /etc/hosts
+* Added FQDN check: yellow warning if no FQDN can be determined at all (hostname -f fails), with a hint to check /etc/hosts; no total-length check, since 'uname -n' is limited to 64 bytes by the kernel anyway
+* Added locale check: if the LANG referenced in /etc/default/locale is set but not generated (compared case-insensitively against 'locale -a', charset suffix ignored), a red warning with the typical 'perl: warning: Setting locale failed' symptom is printed along with remediation hints (dpkg-reconfigure locales, locale-gen, iobroker fix); C/C.UTF-8 count as always available, the check is skipped without /etc/default/locale
+* Added installation path check: red warning if the ioBroker installation path contains special characters such as umlauts or spaces, yellow note if ioBroker is not installed under /opt/iobroker (not the tested default configuration); the path is resolved via readlink -f from the iobroker/iobroker command, which the installer links into the bin path as a symlink to the real installation directory (works even when the js-controller is not running); silently skipped if the command cannot be found
+* Added NTP check: yellow warning if the system clock is not synchronized (timedatectl NTPSynchronized=no), with a hint that this is temporarily normal right after a reboot and to 'sudo timedatectl set-ntp true'; skipped inside Docker (the container shares the host clock) and on non-systemd systems
+* Added username check for the calling user and the js-controller user: yellow warning if a name does not follow the usual Debian/POSIX conventions (lowercase letters, digits, '-' and '_', no leading capital letter, max. 32 characters); unlike in hostnames an '_' is allowed here, while capital letters and umlauts regularly break scripts and 'sudo -u' handling. Conforming names produce no output; the check runs after the Users and Groups section so that the js-controller user is already known
+
+## 2026-12-07
+* Fixed shellcheck SC2012 warning in installation date detection
+
+## 2026-12-06
+* Raspberry throttling check: 'vcgencmd get_throttled' is now run with stderr suppressed, and its output is only decoded when it has the form `throttled=0x<hex>`. If vcgencmd prints an error message instead (e.g. no permission to access /dev/vcio, or it fails inside a container), the section reports that the throttling status could not be read, instead of aborting with a bash arithmetic error ("value too great for base", error token "16#Can...") and instead of claiming that no throttling issues were detected.
+
+## 2026-11-22
+* Log analysis: the restart loop warning now names the affected instances (with the number of detected restart loops per instance), so the originator can be addressed directly. The detection itself is left completely to the js-controller: only its "restart loop detected" log lines (an instance that crashed several times within ten minutes) are counted, no own filter logic. Frequent instance starts alone (e.g. scheduled adapters, which are woken up by their schedule and sleep again in between) never produce such a message.
+
+## 2026-11-18
+* Log analysis: the temporary log snapshot is now filtered down to the lines needed by the analyses (error/warn messages, instance starts, restart loops, NUL-containing lines) instead of keeping the complete decompressed history; an incompletely written snapshot (e.g. full tmpfs) is removed immediately and the analysis is skipped with a red error message (EN/DE) instead of silently reporting truncated counts
+
+## 2026-11-16
+* smartctl now runs via non-interactive sudo (sudo -n), so a sudo password prompt can no longer appear inside the diag output; the existing "SMART data could not be read" message covers this case
+* CPU temperature output localized: German verdict lines for the --de variant
+* Memory usage of ioBroker processes uses full process titles (ps args instead of comm), so long adapter names like io.zigbee2mqtt.0 are no longer truncated at 15 characters
+* Removed a trailing empty line at the end of this file
+
+## 2026-11-14
+* Added CPU temperature check (vcgencmd or thermal_zone, warning thresholds)
+* Added storage check: warning if the root filesystem is on an SD card; SMART health and attribute summary if smartctl is available
+* Added swap evaluation (zram detection, no-swap warning)
+* Added top 10 memory usage of ioBroker processes plus total RSS
+* Added zombie process listing (pid/ppid/comm)
+* Node.js/npm: pre-release detection with a clear warning instead of a plain "installation is correct"; warning if the installed major version differs from the recommended one
+* The vulnerability check no longer misreports a crashing check as "vulnerabilities detected": pre-release versions are detected and skipped, fetch errors are reported as "check could not be executed"
+* Added capabilities (getcap) check on the node binary with a hint to 'iobroker fix'
+* js-controller: pre-release/nightly detection and a notice when the controller uptime is significantly shorter than the system uptime (restart after boot)
+* Added admin authentication status (native.auth of admin.0)
+* Added last local backup age check for /opt/iobroker/backups
+* Added history adapter storage aggregation per data point (top 10)
+* Added log analysis over the available log files: error/warning counts per instance, instance start counts and restart-loop detection
+* Summary extended by: Node.js pre-release, js-controller pre-release, log error/warning totals, backup age and SD card warning
+
+## 2026-11-09
+* Fixed installation date detection: fallback chain with method annotation (root inode birth time -> first pacman.log entry -> first entry of oldest dpkg.log rotation -> oldest file in /etc (birth time) -> mtime of /); fresh installs (0 days) are no longer reported as "installation date unknown"
+* dpkg.log result is reported as a lower bound ("at least N days ago"), since rotated logs may not reach back to the installation
+* Language checks now consistently use SKRPTLANG and [[ ]]
+
+## 2026-11-01
+* Fixed Raspberry Throttling check
+
 ## 2026-10-01
 * Readded nodejs recommended version hint
 

@@ -1,7 +1,18 @@
 # Changelog for Linux-Fixer-Script
 
-## 2026-10-02
-* Removed the --allow-root option; run ioBroker commands as the iobroker user instead (sudo -u iobroker iob ...)
+## 2026-12-21
+* Removed the `--allow-root` option of the `iob` wrapper. Under systemd `iob` refuses to run as root, except for `start`, `stop` and `restart`; use a normal user account with sudo rights instead, or run `fix.sh` directly if root is the only account you can reach
+* `iob diag` returns the exit status of diag.sh where its output goes through `tee`, instead of always reporting success
+
+## 2026-10-29
+* The start screen no longer offers hardened mode, it is for experts and only available via `--hardened`, which the start screen then shows as a note; a new line says that standard users should not change the defaults
+
+## 2026-10-26
+* Interactive display on a terminal: ioBroker logo, a start screen to choose `--no-update` and `--hardened`, dialogs for the questions about user account, boot target and timezone, and a progress view of the steps with their output in `~/iobroker-fix.log`. Without a terminal, with `--classic` (alias `--no-tui`), `IOB_NO_TUI=true` or `CI` the classic output stays; the start screen mentions `--classic`
+* Checks that ioBroker is installed and stopped before asking any question, not after them
+
+## 2026-10-24
+* Added the `iob docker` command to the `iob` wrapper, which runs docker.sh from iobroker.net
 
 ## 2026-10-01
 * The iob wrapper the fixer writes matches the installer again: all options are forwarded and the --allow-root check works

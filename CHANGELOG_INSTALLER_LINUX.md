@@ -1,7 +1,22 @@
 # Changelog for Linux-Installer-Script
 
-## 2026-10-02
-* Removed the --allow-root option; run ioBroker commands as the iobroker user instead (sudo -u iobroker iob ...)
+## 2026-12-21
+* Removed the `--allow-root` option of the `iob` wrapper. Under systemd `iob` refuses to run as root, except for `start`, `stop` and `restart`; use a normal user account with sudo rights instead, or run `fix.sh` directly if root is the only account you can reach
+* `iob diag` returns the exit status of diag.sh where its output goes through `tee`, instead of always reporting success
+* Fixed the installation with js-controller 8, which sometimes stopped with `Failed to lock DB file`: js-controller 8 no longer runs `iobroker setup first` during `npm i` but on its first start, so the service started by the installer and the `setup first` of the installer opened the databases at the same time. systemd and launchctl now start the service at the end, after the setup, as rc.d already did; with `--redis` the service is therefore no longer started with the file backend first
+
+## 2026-11-09
+* Fixed `--redis`: `configure_iobroker_redis` wrote `iobroker.json` in step 4, so the `iobroker setup first` at the end was skipped (it only runs when the file is missing) and the Redis databases were never initialized; the Redis `objects`/`states` are now merged into the existing config after the setup, `setup first` runs a second time so the Redis databases get the system objects and the initial instances, and the already started service is restarted to pick them up. `install_redis` now starts Redis on macOS and FreeBSD too and on Linux also when the installer does not run as root, and the installer stops with a clear message when Redis does not answer
+* The start screen says what happens with Node.js: an installed version is reported as found and used (with the recommended major when it differs), the installer tries to install a supported one when ioBroker does not support it, or installs one when none is found. The bare "Node.js v26.13.0" was read as the version the installer would install. The classic output now also says when the installed Node.js is used
+
+## 2026-10-29
+* The start screen no longer offers hardened mode, it is for experts and only available via `--hardened`, which the start screen then shows as a note; a new line says that standard users should not change the defaults
+
+## 2026-10-26
+* Interactive display on a terminal: ioBroker logo, a start screen to choose `--redis`, `--no-autostart` and `--hardened`, a progress view of the steps with their output in `~/iobroker-install.log`, and a summary with the address of the admin. Without a terminal, with `--silent`, `--classic` (alias `--no-tui`), `IOB_NO_TUI=true` or `CI` the classic output stays; the start screen mentions `--classic`
+
+## 2026-10-24
+* Added the `iob docker` command to the `iob` wrapper, which runs docker.sh from iobroker.net
 
 ## 2026-10-01
 * Updated the `iob` wrapper to forward all options to `fix`, `diag` and `nodejs-update`, and warn non-root users when `--allow-root` is ignored

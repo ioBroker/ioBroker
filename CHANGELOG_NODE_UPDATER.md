@@ -1,4 +1,17 @@
 # Changelog for Node.js Updater Script
+## 2026-11-01
+* New `--force` for test systems: installs a Node.js version outside `nodeJsAccepted`, an exact version (`26.1.0`) or a prerelease (`27.0.0-alpha.0`). Before ioBroker is stopped and Node.js removed, the script checks that NodeSource provides that version, and stops with "Nothing was changed" otherwise; the exact package is pinned, without a fallback to another version
+* The log file is cleaned up again: a broken `sed` expression had stopped the removal of color codes, and the "Reading database" progress lines are removed now
+
+## 2026-10-15
+* check_architecture added, armhf fails now early
+
+## 2026-10-13
+* Set the Node.js capabilities (`cap_net_admin`, `cap_net_bind_service`, `cap_net_raw`) again after an update, and also when there is nothing to update
+* The `iob fix` prompt no longer leaves ioBroker stopped when there is no answer (no terminal, EOF) or when `iob fix` fails
+
+## 2026-10-07
+* Added interactive prompt to run `iob fix` after successful Node.js installation to resolve potential issues. The user can choose to execute it immediately or skip it.
 
 ## 2026-10-01
 * Fix first-run NodeSource GPG fingerprint parsing and use non-interactive sudo probing on passwordless cloud images.

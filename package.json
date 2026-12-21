@@ -1,8 +1,8 @@
 {
   "name": "@iobroker/install",
-  "version": "7.0.0",
+  "version": "7.1.0",
   "optionalDependencies": {
-    "dotenv": "^17.4.2",
+    "dotenv": "^18.0.9",
     "windows-shortcuts": "^0.1.6"
   },
   "publishConfig": {
@@ -10,8 +10,7 @@
   },
   "dependencies": {
     "fs-extra": "^11.4.1",
-    "semver": "^7.8.5",
-    "yargs": "^17.7.3"
+    "semver": "^7.8.5"
   },
   "devDependencies": {
     "@alcalzone/release-script": "^5.2.1",
@@ -30,7 +29,7 @@
   ],
   "main": "./lib-npx/install.js",
   "bin": {
-    "iobroker": "./lib-npx/install.js"
+    "iobroker": "lib-npx/install.js"
   },
   "homepage": "http://iobroker.net",
   "description": "automate your life - platform",
@@ -67,7 +66,7 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/ioBroker/ioBroker"
+    "url": "git+https://github.com/ioBroker/ioBroker.git"
   },
   "config": {
     "unsafe-perm": true

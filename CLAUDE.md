@@ -19,7 +19,7 @@ One source tree feeds two delivery channels:
 
 ```bash
 npm install                 # ~30 s
-node tasks --create         # build dist/install.sh, dist/fix.sh, dist/diag.sh, dist/node-update.sh
+node tasks --create         # build dist/install.sh, dist/fix.sh, dist/diag.sh, dist/node-update.sh, dist/docker.sh
 node tasks --deploy         # SFTP upload of dist/ (needs SFTP_HOST/PORT/USER/PASS env vars)
 npm run deploy              # = create + deploy (what the release workflow runs)
 npm run make-fix            # rewrites package.json name to @iobroker/fix, for the second npm publish
@@ -78,7 +78,7 @@ Re-adding it means a flat config plus a `lint` script, not just the dependency.
 The shell scripts **are** linted. `shellcheck` runs in CI at severity `error`:
 
 ```bash
-shellcheck -S error installer.sh installer_library.sh fix_installation.sh diag.sh node-update.sh
+shellcheck -S error installer.sh installer_library.sh fix_installation.sh diag.sh node-update.sh docker.sh
 ```
 
 Below `error` there are still plenty of findings (warning/info/style), so raising the severity means
@@ -93,16 +93,36 @@ sourced and has no shebang.
 `# get and load the LIB => START` / `# get and load the LIB => END` that, at runtime, curls
 `installer_library.sh` from GitHub and sources it. `node tasks --create` **replaces that block with the
 literal contents of `installer_library.sh`**, producing self-contained `dist/install.sh` and `dist/fix.sh`.
-`diag.sh` and `node-update.sh` have no library dependency and are copied verbatim.
+`diag.sh`, `node-update.sh` and `docker.sh` have no library dependency and are copied verbatim.
 
 So: shared bash helpers (platform detection, package install, user creation, Node.js install, permissions,
 Redis) belong in `installer_library.sh`; each entry-point script keeps only its own flow.
 
+### Interactive display (TUI)
+
+The `tui_*` functions in the library give `installer.sh` and `fix_installation.sh` a full screen display:
+logo, start menu (`tui_menu`), dialogs (`ask_yes_no`/`ask_text` fall back to the classic `read` prompts),
+and a progress view. `tui_init` decides once at the start; every non-interactive case (no terminal,
+`--silent`, `--classic`/`--no-tui`, `IOB_NO_TUI`, `CI`, `TERM=dumb`, < 70x24) keeps the classic output,
+so **both paths must keep working** — branch on `$TUI`, never assume it. That is also why the library is
+loaded at the very top of both scripts now: the early checks put their hints on the start screen via
+`tui_note`.
+
+- `tui_start_steps` redirects stdout/stderr into `~/iobroker-{install,fix}.log`; `print_step` drives the
+  progress view. Anything a step echoes ends up in the log, not on screen.
+- Keys come from `/dev/tty`, never stdin: under `curl ... | bash` stdin is the script itself.
+- `tui_need_sudo` asks for the password before the steps and keeps the timestamp alive, otherwise sudo
+  prompts would break into the screen.
+- An EXIT trap restores the terminal; on failure it prints the log tail, then a box naming the step.
+  Before an intentional `exit` from a dialog flow, call `tui_leave` so the message stays visible.
+- bash 3.2 (macOS) and CP437 glyphs only: no `${x,,}`, namerefs, `mapfile` or `read -t 0.1`; no rounded
+  corners, check marks or braille, which the Raspberry Pi console and PuTTY's default font lack.
+
 ### The deployment loop — why edits do not take effect locally
 
 The installed `iob` wrapper does **not** call scripts from this repo. It downloads them from
-`https://iobroker.net/` at invocation time (`FIXER_URL`, `DIAG_URL`, `NODE_UPDATER_URL` in
-`installer_library.sh`). A change to `fix_installation.sh`, `diag.sh` or `node-update.sh` reaches users only
+`https://iobroker.net/` at invocation time (`FIXER_URL`, `DIAG_URL`, `NODE_UPDATER_URL`, `DOCKER_URL` in
+`installer_library.sh`). A change to `fix_installation.sh`, `diag.sh`, `node-update.sh` or `docker.sh` reaches users only
 after a GitHub release triggers `deploy.yml` → `npm run deploy` → SFTP. Test locally by running the script
 directly (`./fix_installation.sh`), not via `iob fix`.
 
@@ -112,10 +132,10 @@ directly (`./fix_installation.sh`), not via `iob fix`.
 `/usr/local/bin`) as both `iob` and `iobroker`. It:
 
 - routes `start`/`stop`/`restart` (exactly one argument) to `systemctl`, `launchctl`, or init.d;
-- intercepts `fix`, `diag`, `nodejs-update` and downloads + runs the remote script as `$IOB_USER` —
-  forwarding only `"$2"`, so **only the first option reaches the script**: `iob diag --de --unmask` silently
-  drops `--unmask`;
-- refuses to run as root unless `--allow-root` is passed;
+- intercepts `fix`, `diag`, `nodejs-update`, `docker`, downloads the remote script as `$IOB_USER` and
+  runs it with all remaining options (`"$@"`);
+- refuses to run as root under systemd (the `--allow-root` bypass was removed); `start`/`stop`/`restart` only warn.
+  The launchctl and init.d wrappers have no such check;
 - passes everything else through to `node node_modules/iobroker.js-controller/iobroker.js`.
 
 `$IOB_DIR` is `/opt/iobroker` on Linux **and FreeBSD**, `/usr/local/iobroker` on macOS — resolved by
@@ -133,7 +153,9 @@ read from the bundled `versions.json`) → `installCopyFiles.js` (copies the pac
 
 `install/windows/` holds the Windows service payload: `install.js` (WinSW3-based service registration),
 `serviceIoBroker.bat` (UAC self-elevation + net start/stop), `controller.js`, `shortcuts.js`,
-`uninstall.js`. `installSetup.js` copies these into the install root.
+`uninstall.js`, `dockerStatus.js` (status-only `iob docker`, called from `iob.bat`). `installSetup.js` copies these into the install root.
+Because of that, none of them may share its basename with a command: `cmd.exe` searches the current directory
+with `PATHEXT` (which includes `.JS`) before `PATH`, so a `docker.js` there would shadow `docker.exe`.
 
 **Install vs. fix is selected by package name**: `install.js` and `installSetup.js` branch on
 `pack.name.includes('fix')`. `npm run make-fix` flips the name to `@iobroker/fix` before the second publish,
@@ -158,6 +180,7 @@ adding a changelog entry:
 | `fix_installation.sh`  | `FIXER_VERSION`     | `CHANGELOG_FIXER_LINUX.md`           |
 | `diag.sh`              | `SKRIPTV`           | `CHANGELOG_DIAG_LINUX.md`            |
 | `node-update.sh`       | `VERSION`           | `CHANGELOG_NODE_UPDATER.md`          |
+| `docker.sh`            | `VERSION`           | `CHANGELOG_DOCKER.md`                |
 
 Changes to `lib-npx/` or `install/windows/` go in `CHANGELOG.md` (semver-versioned, the npm package).
 
@@ -202,19 +225,90 @@ a non-empty string — it does **not** compare the two dates. Bumping `INSTALLER
 
 ## CI
 
-- `test.yml` — four jobs: `node-versions` reads `nodeJsAccepted` and feeds the matrix;
+- `test.yml` — eight jobs: `shellcheck` (see Linting); `node-versions` reads `nodeJsAccepted` and feeds the matrix;
   `versions-url` checks that the runtime download of `versions.json` from `master` still works and parses,
   which the installing jobs no longer cover because they read the checkout instead; `test-install`
   installs on `ubuntu`/`macos` for every accepted major, then checks permissions, admin reachability and
   that the service really resolves the matrix version (systemd expands `which node` at start, so a plain
   `setup-node` would not have covered it); `test-nodejs-install` purges Node.js first, so the installer
-  has to run `install_nodejs` and the NodeSource path is exercised at all.
+  has to run `install_nodejs` and the NodeSource path is exercised at all; `test-redis` installs with
+  `--redis` on `ubuntu`/`macos` and checks that objects and states land in Redis (objects carry the key
+  prefix `cfg.o.`) and that admin answers; `test-tui` runs installer and
+  fixer under `script` through `.github/tuiDrive.sh`, which presses Enter whenever the screen stops
+  changing (keys typed ahead get swallowed by sudo-rs, and the util-linux `script` only ends at EOF on
+  its stdin), and `test-tui-macos` the installer under the bash 3.2 of `/bin/bash`,
+  the only jobs where the interactive display is on (every other job has no terminal or passes
+  `--silent`/`--no-tui`).
 - `npx_install.yml` / `deploy_windows.yml` — `npm link` + `npx iobroker` on windows-latest; the `deploy` job
   publishes both `@iobroker/install` and `@iobroker/fix` on version tags.
-- `deploy.yml` — on GitHub release, runs `npm run deploy` (SFTP to iobroker.net).
+- `deploy.yml` — on GitHub release, runs `npm run deploy` (SFTP to iobroker.net), then downloads every
+  `dist/*.sh` from `https://iobroker.net/` and compares it with the build. The upload lands on
+  iobroker.live; iobroker.net only redirects there, by one server rule per script, kept outside this repo.
+  A script without its rule gets the website's login page with HTTP 200, so `curl -f` alone would pass:
+  `docker.sh` shipped that way and `iob docker` ran HTML until the rule was added. A new script needs
+  that rule before its release.
 - `freebsd.yml` — FreeBSD install + fixer round-trip in a `vmactions/freebsd-vm`, driven by
   `.github/testFreeBSD.sh`. Replaces `.cirrus.yml`, which had silently stopped producing check runs in
   2024, leaving the platform uncovered for two years. It blocks like any other job; the defects that
   surfaced when it came back — rc.d pidfile path, `detect_ip_address`, GNU-form `sed -i`,
-  `--unsafe-perm` under npm 12, and the missing `iobroker setup first` — are all fixed.
-- Releases are cut with `@alcalzone/release-script` (`npm run release-patch|minor|major`).
+  `--unsafe-perm` under npm 12, and the missing `iobroker setup first` — are all fixed. A second job,
+  `test-redis-freebsd`, runs the same script with `--redis`.
+
+## Releasing
+
+The two delivery channels are released separately, with different tags and different workflows. Nothing is
+bumped at release time: version variables and changelog entries are maintained in each PR (see
+Mandatory conventions).
+
+### Shell scripts → iobroker.net
+
+A GitHub release on `master` whose tag and title are the date, `YYYY-MM-DD`; a second one on the same day
+gets `-2` (`2026-09-30-2`):
+
+```bash
+gh release create 2026-10-27 --target master --title 2026-10-27 --notes "see changelogs"
+```
+
+`deploy.yml` then builds `dist/` and uploads it. It triggers on `release: created` only, which a release
+saved as a draft and published later never fires, so publish directly. Marking a release as pre-release
+does not stop the upload. Check the run and the live files:
+
+```bash
+gh run list --workflow=deploy.yml --limit 1
+curl -sL https://iobroker.net/install.sh | grep INSTALLER_VERSION=
+```
+
+### npm package → `@iobroker/install` and `@iobroker/fix`
+
+Needs entries under `## **WORK IN PROGRESS**` in `CHANGELOG.md` and a clean `master` in sync with origin:
+
+```bash
+npm run release -- minor --dry   # preview
+npm run release-minor            # or release-patch / release-major
+```
+
+`@alcalzone/release-script` bumps `package.json`, turns the WIP header into the version, commits
+`chore: release vX.Y.Z` and pushes the commit and the annotated tag `vX.Y.Z`. Only that tag pattern starts
+the `deploy` job in `deploy_windows.yml` (a date tag never publishes to npm): it publishes
+`@iobroker/install`, runs `make-fix`, publishes `@iobroker/fix` and creates the GitHub release
+`Release vX.Y.Z`.
+
+That GitHub release is created with `GITHUB_TOKEN`, and events caused by `GITHUB_TOKEN` start no further
+workflows — so an npm release does **not** update iobroker.net. When shell scripts changed as well, cut a
+date release too.
+
+Confirm that the tag really got a run and that npm moved:
+
+```bash
+gh run list --workflow=deploy_windows.yml --branch vX.Y.Z
+npm view @iobroker/install version
+```
+
+`v7.0.0` (2026-10-01) got no workflow run at all and was never published, which went unnoticed for weeks.
+
+Publishing uses npm **trusted publishing** (OIDC), not a token: on npmjs.com both packages name
+`ioBroker/ioBroker` + `deploy_windows.yml` as their trusted publisher, and the `deploy` job has
+`id-token: write`. So do not rename that file or move the publish into another workflow, and keep that job
+on a Node.js whose npm is >= 11.5.1 (Node.js 24; 22 bundles npm 10). The org secret `NPM_TOKEN` was a
+classic token from 2020 and is no longer used. The trust relationship can be inspected with
+`npx npm@latest trust list @iobroker/install` (needs a login and 2FA).

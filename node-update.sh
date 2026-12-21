@@ -25,10 +25,10 @@
 # OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 # SOFTWARE.
 
-set -euo pipefail  # Fail on errors, unset variables, or pipeline errors
+set -euo pipefail # Fail on errors, unset variables, or pipeline errors
 
 # --- Constants ---
-readonly VERSION="2026-10-01"
+readonly VERSION="2026-11-01"
 # Overridable for CI, see installer_library.sh. The default is applied before
 # readonly, otherwise a value from the environment would be overwritten here.
 readonly VERSIONS_URL="${VERSIONS_URL:-https://raw.githubusercontent.com/ioBroker/ioBroker/master/versions.json}"
@@ -43,26 +43,33 @@ readonly LOG_DIR="/opt/iobroker/log"
 
 # --- Global Variables ---
 DRY_RUN=false
+FORCE=false
 SUDOX=""
 NODE_MAJOR=""
+# Version more precise than the major (e.g. "26.1.0" or "27.0.0-alpha.0") if the user passed
+# one with --force, empty otherwise. Only the major part goes into the NodeSource repository.
+NODE_VERSION_FULL=""
+# The NodeSource package version NODE_VERSION_FULL resolves to (e.g. "27.0.0~alpha.0.0.0-1nodesource1"),
+# set by check_nodesource_version
+NODE_PKG_VERSION=""
 NODERECOM=""
 VERNODE=""
 HOST_PLATFORM=""
 INSTALL_CMD=""
-INSTALL_CMD_ARGS=()  # Array for proper quoting
-VERSIONS_JSON=""        # cache, versions.json is downloaded at most once per run
+INSTALL_CMD_ARGS=() # Array for proper quoting
+VERSIONS_JSON=""    # cache, versions.json is downloaded at most once per run
 VERSIONS_JSON_FETCHED=false
-LOG_FILE=""             # set by init_logging()
+LOG_FILE="" # set by init_logging()
 
 # --- Logging ---
 log() {
     local level="$1"
     local message="$2"
     case "$level" in
-        "error") echo -e "\033[31m[ERROR] $message\033[0m" >&2 ;;
-        "warn")  echo -e "\033[33m[WARN] $message\033[0m" >&2 ;;
-        "info")  echo -e "\033[32m[INFO] $message\033[0m" ;;
-        *)       echo -e "$message" ;;
+    "error") echo -e "\033[31m[ERROR] $message\033[0m" >&2 ;;
+    "warn")  echo -e "\033[33m[WARN] $message\033[0m" >&2 ;;
+    "info")  echo -e "\033[32m[INFO] $message\033[0m" ;;
+    *)       echo -e "$message" ;;
     esac
 }
 
@@ -92,25 +99,42 @@ cleanup() {
         $SUDOX rm -f /usr/share/keyrings/nodesource.gpg.new 2>/dev/null || true
     fi
 
-    # Remove ANSI color codes and "Reading database" progress lines from the log
-    $SUDOX sed -i -e 's/\x1b\[[0-9;]*m//g' \
-                  -e 's/\r/\n/g' \
-                  -e '/^\(Reading database \.\.\. .*%)$/d' "$LOG_FILE" 2>/dev/null || true
+    # Remove ANSI color codes and the "(Reading database ... 45%" progress lines from the log.
+    # Two passes: the newlines that replace \r only become separate lines when sed reads the file
+    # again, within one pass ^ and $ would still match the whole original line.
+    $SUDOX sed -i -e 's/\x1b\[[0-9;]*m//g' -e 's/\r/\n/g' "$LOG_FILE" 2>/dev/null || true
+    $SUDOX sed -i -e '/^(Reading database \.\.\. [0-9]*%\{0,1\}$/d' "$LOG_FILE" 2>/dev/null || true
 }
 
 trap cleanup EXIT
 
 # --- Validation Functions ---
+# Accepts, depending on the mode:
+#   normal: a plain major version ("22") that ioBroker accepts (versions.json)
+#   --force: any major or more precise version ("27", "26.1.0", "27.0.0-alpha.0"),
+#            check_nodesource_version then checks that NodeSource has it
 validate_node_major() {
-    local major="$1"
-    if [[ ! "$major" =~ ^[0-9]+$ ]]; then
-        log "error" "Invalid Node.js major version: $major. Must be a number (e.g., 20, 22)."
+    local version="$1"
+    version="${version#v}" # tolerate a leading "v"
+
+    if [[ "$FORCE" == true ]]; then
+        # Relaxed semver check: major[.minor[.patch]][-prerelease]
+        if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+){0,2}(-[A-Za-z0-9.]+)?$ ]]; then
+            log "error" "Invalid Node.js version: $version. Expected a version like '22', '26.1.0' or '27.0.0-alpha.0'."
+            exit 1
+        fi
+        log "warn" "Force mode: skipping the ioBroker acceptance check for Node.js $version. This version is UNSUPPORTED, use it at your own risk!"
+        return
+    fi
+
+    if [[ ! "$version" =~ ^[0-9]+$ ]]; then
+        log "error" "Invalid Node.js major version: $version. Must be a number (e.g., 20, 22). Use --force for unsupported or prerelease versions."
         exit 1
     fi
     local accepted
     accepted=$(get_accepted_node_majors)
-    if [[ " $accepted " != *" $major "* ]]; then
-        log "error" "ioBroker does not support Node.js $major. Accepted major versions: $accepted."
+    if [[ " $accepted " != *" $version "* ]]; then
+        log "error" "ioBroker does not support Node.js $version. Accepted major versions: $accepted. Use --force to install it anyway."
         exit 1
     fi
 }
@@ -158,7 +182,8 @@ get_recommended_node_major() {
 get_accepted_node_majors() {
     local accepted
     # Extract accepted versions from versions.json, fallback to default if empty
-    accepted=$(fetch_versions_json | grep -oP '"nodeJsAccepted"\s*:\s*\[\K[^]]*' | grep -oP '[0-9]+' | tr '\n' ' ' || true)
+
+    accepted=$(fetch_versions_json | grep -oP '"nodeJsAccepted"\s*:\s*\[[^\]]*' | grep -oP '[0-9]+' | tr '\n' ' ' || true)
 
     # Remove duplicate and leading/trailing spaces
     accepted=${accepted// / }
@@ -258,30 +283,44 @@ detect_platform() {
     local unamestr
     unamestr=$(uname)
     case "$unamestr" in
-        "Linux")
-            HOST_PLATFORM="linux"
-            INSTALL_CMD="apt-get"
-            INSTALL_CMD_ARGS=("install" "-qq" "--allow-downgrades")  # Array for proper quoting
-            ;;
-        "Darwin")
-            HOST_PLATFORM="osx"
-            INSTALL_CMD="brew"
-            INSTALL_CMD_ARGS=("install")  # Array for proper quoting
-            ;;
-        "FreeBSD")
-            HOST_PLATFORM="freebsd"
-            INSTALL_CMD="pkg"
-            INSTALL_CMD_ARGS=("install")  # Array for proper quoting
-            ;;
-        *)
-            log "error" "Unsupported platform: $unamestr"
-            exit 1
-            ;;
+    "Linux")
+        HOST_PLATFORM="linux"
+        INSTALL_CMD="apt-get"
+        INSTALL_CMD_ARGS=("install" "-qq" "--allow-downgrades") # Array for proper quoting
+        ;;
+    "Darwin")
+        HOST_PLATFORM="osx"
+        INSTALL_CMD="brew"
+        INSTALL_CMD_ARGS=("install") # Array for proper quoting
+        ;;
+    "FreeBSD")
+        HOST_PLATFORM="freebsd"
+        INSTALL_CMD="pkg"
+        INSTALL_CMD_ARGS=("install") # Array for proper quoting
+        ;;
+    *)
+        log "error" "Unsupported platform: $unamestr"
+        exit 1
+        ;;
     esac
     if [[ "$INSTALL_CMD" != "apt-get" ]]; then
         log "error" "Only Debian-based systems are supported."
         exit 1
     fi
+}
+
+check_architecture() {
+    local arch
+    arch=$(dpkg --print-architecture)
+    case "$arch" in
+    amd64 | arm64)
+        log "info" "Supported architecture detected: $arch"
+        ;;
+    *)
+        log "error" "Unsupported architecture: $arch. NodeSource does not provide a 32bit nodejs anymore, only amd64 and arm64 are supported. You will have to reinstall a 64bit Operating System."
+        exit 1
+        ;;
+    esac
 }
 
 # --- Check and remove hold from nodejs package ---
@@ -359,7 +398,7 @@ setup_nodesource_repo() {
     if [[ "$DRY_RUN" == true ]]; then
         log "info" "[DRY RUN] Would download GPG key from https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key"
     else
-        if ! curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | \
+        if ! curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key |
             $SUDOX gpg --dearmor -o /usr/share/keyrings/nodesource.gpg; then
             log "error" "Failed to download and import the NodeSource GPG key."
             exit 1
@@ -440,6 +479,46 @@ EOF
     fi
 }
 
+# --force accepts any version, so check that NodeSource really has it, before anything is changed.
+# Otherwise the script stopped ioBroker, removed Node.js and only then failed on a repository that
+# does not exist (node_99.x) or a version it does not contain, leaving the system without Node.js.
+# For a version more precise than the major, sets NODE_PKG_VERSION to the newest package that matches.
+check_nodesource_version() {
+    local arch packages_url available want line upstream candidates=""
+    arch=$(dpkg --print-architecture)
+    packages_url="https://deb.nodesource.com/node_$NODE_MAJOR.x/dists/nodistro/main/binary-$arch/Packages"
+    log "info" "Checking that NodeSource provides Node.js ${NODE_VERSION_FULL:-$NODE_MAJOR} for $arch..."
+    if ! available=$(curl -fsSL "$packages_url" 2>/dev/null); then
+        log "error" "NodeSource has no repository for Node.js $NODE_MAJOR ($packages_url). Nothing was changed."
+        exit 1
+    fi
+    # Package versions look like "24.22.2-1nodesource1" or "27.0.0~alpha.0.0.0-1nodesource1"
+    available=$(printf '%s\n' "$available" | sed -n 's/^Version: //p')
+    if [[ -z "$available" ]]; then
+        log "error" "NodeSource has no Node.js $NODE_MAJOR package for $arch. Nothing was changed."
+        exit 1
+    fi
+    if [[ -z "$NODE_VERSION_FULL" ]]; then
+        return
+    fi
+
+    # Debian writes a prerelease with "~", so that it sorts before the release: 27.0.0-alpha.0 is 27.0.0~alpha.0
+    want=$(printf '%s' "$NODE_VERSION_FULL" | tr '-' '~')
+    while IFS= read -r line; do
+        upstream="${line%-*}"
+        # "26.1" matches 26.1.x, "27.0.0~alpha.0" matches 27.0.0~alpha.0.0.0, "26.1.0" only itself
+        if [[ "$upstream" == "$want" || "$upstream" == "$want".* ]]; then
+            candidates+="$upstream $line"$'\n'
+        fi
+    done <<<"$available"
+    if [[ -z "$candidates" ]]; then
+        log "error" "NodeSource has no Node.js $NODE_VERSION_FULL. Newest versions of Node.js $NODE_MAJOR: $(printf '%s\n' "$available" | sed 's/-[^-]*$//' | sort -uV | tail -n 5 | tr '\n' ' ')- nothing was changed."
+        exit 1
+    fi
+    NODE_PKG_VERSION=$(printf '%s' "$candidates" | sort -V | tail -n 1 | cut -d' ' -f2)
+    log "info" "Node.js $NODE_VERSION_FULL is the NodeSource package nodejs=$NODE_PKG_VERSION."
+}
+
 install_nodejs() {
     log "info" "Updating package lists..."
     if [[ "$DRY_RUN" == true ]]; then
@@ -451,13 +530,19 @@ install_nodejs() {
         fi
     fi
 
-    log "info" "Installing Node.js $NODE_MAJOR..."
+    # A version more precise than the major (--force) is pinned to the package that
+    # check_nodesource_version resolved, there is no silent fallback to another version
+    local package="nodejs"
+    if [[ -n "$NODE_PKG_VERSION" ]]; then
+        package="nodejs=$NODE_PKG_VERSION"
+    fi
+    log "info" "Installing Node.js ${NODE_VERSION_FULL:-$NODE_MAJOR}..."
     if [[ "$DRY_RUN" == true ]]; then
-        log "info" "[DRY RUN] Would execute: $SUDOX $INSTALL_CMD ${INSTALL_CMD_ARGS[*]}"
+        log "info" "[DRY RUN] Would execute: $SUDOX $INSTALL_CMD ${INSTALL_CMD_ARGS[*]} $package"
     else
         # Fixed SC2086: Use array expansion with proper quoting
-        if ! $SUDOX "$INSTALL_CMD" "${INSTALL_CMD_ARGS[@]}" nodejs; then
-            log "error" "Failed to install Node.js $NODE_MAJOR."
+        if ! $SUDOX "$INSTALL_CMD" "${INSTALL_CMD_ARGS[@]}" "$package"; then
+            log "error" "Failed to install Node.js ${NODE_VERSION_FULL:-$NODE_MAJOR}."
             exit 1
         fi
     fi
@@ -479,6 +564,48 @@ remove_old_nodejs() {
         log "info" "[DRY RUN] Would remove packages: ${packages[*]}"
     else
         $SUDOX "$INSTALL_CMD" remove -qqy "${packages[@]}" 2>/dev/null || true
+    fi
+}
+
+# --- Capabilities ---
+# Installing the nodejs package replaces the node binary, and file capabilities do not survive
+# that. Grant again what install_necessary_packages in installer_library.sh grants, otherwise
+# adapters that need privileged ports or raw sockets (ping, BLE, ports below 1024) stop working.
+set_node_capabilities() {
+    local node_bin
+    node_bin=$(readlink -f "$(command -v node)" 2>/dev/null || echo "")
+    if [[ -z "$node_bin" ]]; then
+        log "warn" "Node.js binary not found. Capabilities were not set, please run 'iob fix'."
+        return
+    fi
+
+    # A capability missing from the bounding set (a container started without
+    # --cap-add=NET_ADMIN, for example) must not be granted: the kernel would then refuse to
+    # start node at all. Bits: 10 = cap_net_bind_service, 12 = cap_net_admin, 13 = cap_net_raw.
+    local capbnd caps=() name bit
+    capbnd=$(awk '/^CapBnd:/ {print $2}' /proc/self/status 2>/dev/null || echo "")
+    for name in cap_net_admin:12 cap_net_bind_service:10 cap_net_raw:13; do
+        bit=${name#*:}
+        if [[ -z "$capbnd" ]] || (((16#$capbnd >> bit) & 1)); then
+            caps+=("${name%%:*}")
+        else
+            log "warn" "${name%%:*} is not available on this system and was not granted to Node.js."
+        fi
+    done
+    if [[ ${#caps[@]} -eq 0 ]]; then
+        return
+    fi
+
+    local caps_arg
+    caps_arg="$(
+        IFS=,
+        echo "${caps[*]}"
+    )+eip"
+    log "info" "Granting $caps_arg to $node_bin..."
+    if [[ "$DRY_RUN" == true ]]; then
+        log "info" "[DRY RUN] Would execute: $SUDOX setcap $caps_arg $node_bin"
+    elif ! $SUDOX setcap "$caps_arg" "$node_bin"; then
+        log "warn" "Failed to set the capabilities. Adapters that need privileged ports or raw sockets will not work until you run 'iob fix'."
     fi
 }
 
@@ -541,36 +668,70 @@ validate_node_paths() {
     fi
 }
 
+# --- iob fix prompt ---
+prompt_and_run_iob_fix() {
+    if [[ "$DRY_RUN" == true ]]; then
+        log "info" "[DRY RUN] Would prompt for running 'iob fix'"
+        return
+    fi
+
+    # ioBroker is stopped at this point and only started after this function, and set -e would
+    # end the script right here: neither a missing answer nor a failing fixer may abort it.
+    local answer
+
+    log "info" "It is strongly recommended to run 'iob fix' after updating Node.js to resolve potential dependency issues."
+    # read fails without a terminal or on EOF, which counts as "no"
+    read -rp "Do you want to run 'iob fix' now? [y/N] " answer || answer=""
+    if [[ "$answer" =~ ^[Yy]$ ]]; then
+        log "info" "Running 'iob fix'..."
+        if ! iob fix; then
+            log "warn" "Failed to run 'iob fix'. Please check the output above and run it again later. ioBroker is started anyway."
+            return
+        fi
+        log "info" "'iob fix' completed successfully."
+    else
+        log "info" "Skipping 'iob fix'. You can run it manually later if needed."
+    fi
+}
+
 # --- Main Function ---
 main() {
     # Parse arguments
     local custom_version=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --dry-run)
-                DRY_RUN=true
-                shift
-                ;;
-            --help|-h)
-                echo "Usage: $0 [OPTIONS] [NODE_MAJOR_VERSION]"
-                echo ""
-                echo "Options:"
-                echo "  --dry-run    Show what would be done without making changes"
-                echo "  --help, -h   Show this help message"
-                echo ""
-                echo "Arguments:"
-                echo "  NODE_MAJOR_VERSION   Major version of Node.js to install (e.g., 20, 22)"
-                echo "                      If omitted, the recommended version from ioBroker or versions.json will be used."
-                exit 0
-                ;;
-            *)
-                if [[ -n "$custom_version" ]]; then
-                    log "error" "Only one version argument is allowed."
-                    exit 1
-                fi
-                custom_version="$1"
-                shift
-                ;;
+        --dry-run)
+            DRY_RUN=true
+            shift
+            ;;
+        --force)
+            FORCE=true
+            shift
+            ;;
+        --help | -h)
+            echo "Usage: $0 [OPTIONS] [NODE_VERSION]"
+            echo ""
+            echo "Options:"
+            echo "  --dry-run    Show what would be done without making changes"
+            echo "  --force      Install Node.js even if ioBroker does not accept the version, for test systems."
+            echo "               Also allows an exact version like '26.1.0' or a prerelease like '27.0.0-alpha.0',"
+            echo "               if NodeSource provides it. The version is UNSUPPORTED, use it at your own risk!"
+            echo "  --help, -h   Show this help message"
+            echo ""
+            echo "Arguments:"
+            echo "  NODE_VERSION   Major version of Node.js to install (e.g., 20, 22)"
+            echo "                If omitted, the recommended version from ioBroker or versions.json will be used."
+            echo "                With --force, an exact version (e.g., 26.1.0 or 27.0.0-alpha.0) is accepted as well."
+            exit 0
+            ;;
+        *)
+            if [[ -n "$custom_version" ]]; then
+                log "error" "Only one version argument is allowed."
+                exit 1
+            fi
+            custom_version="$1"
+            shift
+            ;;
         esac
     done
 
@@ -584,6 +745,7 @@ main() {
     check_wsl
     check_debian
     detect_platform
+    check_architecture
 
     # Check package database consistency (BEFORE init_logging to catch errors early)
     check_package_database_consistency
@@ -594,13 +756,26 @@ main() {
     # Determine Node.js version
     if [[ -n "$custom_version" ]]; then
         validate_node_major "$custom_version"
-        NODE_MAJOR="$custom_version"
-        log "info" "Custom installation of Node.js v$NODE_MAJOR requested."
+        custom_version="${custom_version#v}" # tolerate a leading "v"
+        # Only the major goes into the NodeSource repository URL, a full semver
+        # string is remembered separately and pinned during installation.
+        NODE_MAJOR="${custom_version%%-*}"
+        NODE_MAJOR="${NODE_MAJOR%%.*}"
+        if [[ "$FORCE" == true && "$custom_version" != "$NODE_MAJOR" ]]; then
+            NODE_VERSION_FULL="$custom_version"
+            log "info" "Custom installation of Node.js v$NODE_VERSION_FULL requested (major: v$NODE_MAJOR)."
+        else
+            log "info" "Custom installation of Node.js v$NODE_MAJOR requested."
+        fi
     else
         local recommended_major
         recommended_major=$(get_recommended_node_major)
         NODE_MAJOR="$recommended_major"
         log "info" "No specific version given. Installing recommended version from Node.js v.$NODE_MAJOR tree."
+    fi
+    # Before anything is stopped or removed: with --force the version may not exist at all
+    if [[ "$FORCE" == true ]]; then
+        check_nodesource_version
     fi
 
     # Get current version
@@ -615,7 +790,7 @@ main() {
     current_major="${current_major%%.*}"
 
     # Check if update is needed - Fixed SC2144: Use explicit file check instead of glob pattern
-    if [[ "$current_major" == "$NODERECOM" && -f /etc/apt/sources.list.d/nodesource.sources ]]; then
+    if [[ "$current_major" == "$NODERECOM" && -f /etc/apt/sources.list.d/nodesource.sources && "$FORCE" == false ]]; then
         # Check if any Node.js binaries exist in directories other than /usr/bin/ or /bin/
         # This is important for identifying 'wild' installations done via tools like nvm or n.
         # We only want nodesource installations done via packagemanager and they live in above directories.
@@ -634,7 +809,7 @@ main() {
                         wrong_location_binaries+=("$location")
                         all_binaries_found+=("$location")
                     fi
-                done <<< "$binary_locations"
+                done <<<"$binary_locations"
             fi
         done
 
@@ -649,14 +824,17 @@ main() {
                 fi
             done
             log "info" "Restarting script to ensure proper installation..."
-                if [[ -x "$0" ]]; then
-                    exec "$0" "$@"
-                else
-                    exec bash "$0" "$@"
-                fi
+            if [[ -x "$0" ]]; then
+                exec "$0" "$@"
+            else
+                exec bash "$0" "$@"
+            fi
         fi
 
         log "info" "Nothing to do. Node.js $VERNODE is already installed and the NodeSource repository is set up."
+        # An "apt upgrade" of nodejs since the last run drops the capabilities as well. Setting
+        # them again is harmless, and it makes this command the way to restore them.
+        set_node_capabilities
         log "info" "You can keep your system up-to-date using: sudo apt update && sudo apt full-upgrade"
         log "warn" "DO NOT use 'nodejs-update' as part of your regular update process!"
         log "warn" "DO NOT use node version managers like 'nvm', 'n' and others in parallel. They will break your installation!"
@@ -687,6 +865,11 @@ main() {
     # Compatibility check
     compatibility_check
 
+    # The new binary has lost the capabilities, set them before ioBroker starts again
+    set_node_capabilities
+
+    # Prompt for iob fix
+    prompt_and_run_iob_fix
     # Start ioBroker with 'iob start' after successful Node.js installation
     start_iobroker
 
@@ -697,6 +880,7 @@ main() {
         log "info" "Node.js update completed successfully!"
         log "info" "The NodeSource repository has been permanently added to your system."
         log "info" "You can now update Node.js in the future using: sudo apt update && sudo apt upgrade nodejs"
+        log "info" "Every such upgrade replaces the Node.js binary and drops its capabilities. Run 'iob fix' afterwards to set them again."
         log "warn" "DO NOT use 'nodejs-update' as part of your regular update process!"
         log "warn" "DO NOT use node version managers like 'nvm', 'n' and others in parallel. They will break your installation!"
         if [[ -f "/var/run/reboot-required" ]]; then

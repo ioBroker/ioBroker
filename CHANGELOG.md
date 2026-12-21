@@ -1,6 +1,10 @@
 # Changelog for Windows-Installer-NPX
-<!-- ## **WORK IN PROGRESS**
--->
+## **WORK IN PROGRESS**
+* Windows: Fixed the installation with js-controller 8, which stopped with `'iob' is not recognized as an internal or external command`: the settings are now created with `iobroker setup first`, which js-controller 8 no longer runs during `npm install`
+
+## 7.1.0 (2026-10-27)
+* Windows: Added `iob docker`, which shows whether Docker is installed and its engine is running
+
 ## 7.0.0 (2026-10-01)
 * Read the supported Node.js and npm versions from versions.json instead of hardcoding them
 * Abort when the installed Node.js is not one of the supported versions
