@@ -453,19 +453,18 @@ check_locale() {
 }
 
 # Check the ioBroker installation path for special characters (umlauts,
-# spaces, ...). They break adapter installations and npm. The real path is
-# taken from the working directory of the running js-controller process,
-# because /usr/bin/iobroker is a wrapper script written by the installer
-# (not a symlink into the installation) and cannot be resolved via readlink.
+# spaces, ...). They break adapter installations and npm. The path is
+# resolved from the iobroker command: the installer links it into the bin
+# path as a symlink to $IOB_DIR/iobroker (installer.sh: ln -sfn), so
+# readlink -f resolves to the real installation directory. This also works
+# when the js-controller is not running, and the process working directory
+# cannot be used instead: the systemd unit has no WorkingDirectory, so the
+# controller would run with cwd=/.
 check_path() {
-    local iobdir pid
-    if pid=$(pgrep -f iobroker.js-controller | head -n1) && [[ -n "$pid" ]]; then
-        iobdir=$(readlink "/proc/$pid/cwd" 2>/dev/null)
-    fi
-    if [[ -z "${iobdir:-}" ]]; then
-        # js-controller not running: fall back to the default directory
-        [[ -d /opt/iobroker ]] && iobdir=/opt/iobroker || return
-    fi
+    local iob iobdir
+    iob=$(command -v iobroker 2>/dev/null || command -v iob 2>/dev/null)
+    [[ -z "$iob" ]] && return
+    iobdir=$(dirname "$(readlink -f "$iob")")
     if [[ ! "$iobdir" =~ ^[A-Za-z0-9/._-]+$ ]]; then
         if [[ "$SKRPTLANG" == "--de" ]]; then
             printf "\n%b%s%b\n" "$RED" "Der ioBroker-Installationspfad '$iobdir' enthält Sonderzeichen (Umlaute, Leerzeichen o. ä.). Das kann Adapter-Installationen und npm stören." "$NC"
