@@ -1,4 +1,8 @@
 # Changelog for Linux-Diag-Script
+
+## 2026-12-21
+* Removed the `--allow-root` option. As root the script now stops with an error (except in the Docker image) instead of printing a warning: `iob` refuses to run as root, so the report would come out empty. Use a normal user that is a member of the iobroker group
+
 ## 2026-12-19
 * Added hostname check for RFC 952 / RFC 1123 compliance (LDH rule: letters, digits and hyphens only, no leading/trailing hyphen per label, max. 63 characters per label, optional trailing dot tolerated): a non-compliant hostname (most notably with an '_', frequently seen in Docker installations) triggers a red warning with a hint to ERR_SSL_SERVER_CERT_BAD_FORMAT caused by the standard certificate, plus remediation hints (hostnamectl set-hostname natively, 'hostname:' in compose or '--hostname' for Docker, recreate the container); an empty hostname triggers a yellow warning. Valid hostnames produce no output to keep the diag noise-free.
 * Added local hostname resolution check: a hostname that cannot be resolved locally (getent hosts, /etc/hosts fallback) triggers a red warning, since it leads to e.g. 'sudo: unable to resolve host'; remediation hint: Debian convention '127.0.1.1 <hostname>' in /etc/hosts

@@ -1,5 +1,9 @@
 # Changelog for Linux-Fixer-Script
 
+## 2026-12-21
+* Removed the `--allow-root` option of the `iob` wrapper. Under systemd `iob` refuses to run as root, except for `start`, `stop` and `restart`; use a normal user account with sudo rights instead, or run `fix.sh` directly if root is the only account you can reach
+* `iob diag` returns the exit status of diag.sh where its output goes through `tee`, instead of always reporting success
+
 ## 2026-10-29
 * The start screen no longer offers hardened mode, it is for experts and only available via `--hardened`, which the start screen then shows as a note; a new line says that standard users should not change the defaults
 

@@ -1,6 +1,8 @@
 # Changelog for Linux-Installer-Script
 
 ## 2026-12-21
+* Removed the `--allow-root` option of the `iob` wrapper. Under systemd `iob` refuses to run as root, except for `start`, `stop` and `restart`; use a normal user account with sudo rights instead, or run `fix.sh` directly if root is the only account you can reach
+* `iob diag` returns the exit status of diag.sh where its output goes through `tee`, instead of always reporting success
 * Fixed the installation with js-controller 8, which sometimes stopped with `Failed to lock DB file`: js-controller 8 no longer runs `iobroker setup first` during `npm i` but on its first start, so the service started by the installer and the `setup first` of the installer opened the databases at the same time. systemd and launchctl now start the service at the end, after the setup, as rc.d already did; with `--redis` the service is therefore no longer started with the file backend first
 
 ## 2026-11-09
