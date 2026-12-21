@@ -10,8 +10,7 @@
   },
   "dependencies": {
     "fs-extra": "^11.4.1",
-    "semver": "^7.8.5",
-    "yargs": "^17.7.3"
+    "semver": "^7.8.5"
   },
   "devDependencies": {
     "@alcalzone/release-script": "^5.2.1",
