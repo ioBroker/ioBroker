@@ -44,8 +44,7 @@ rm ~/$LIB_NAME
 # get and load the LIB => END
 
 # test one function of the library
-RET=$(get_lib_version)
-if [ $? -ne 0 ]; then
+if ! RET=$(get_lib_version); then
     echo "Installer/Fixer: library $LIB_NAME could not be loaded!"
     exit 1
 fi
@@ -211,12 +210,12 @@ if [[ $(ps -p 1 -o comm=) == "systemd" ]]; then
                 echo "Setting up timezone"
                 ask_text "Timezone" "Enter the timezone for the server (default is Europe/Berlin): "
                 TIMEZONE=${ANSWER:-"Europe/Berlin"}
-                $(sudo timedatectl set-timezone "$TIMEZONE")
+                sudo timedatectl set-timezone "$TIMEZONE"
             fi
             # Set up time synchronization with systemd-timesyncd
             echo "Setting up time synchronization with systemd-timesyncd"
-            $(sudo systemctl enable systemd-timesyncd)
-            $(sudo systemctl start systemd-timesyncd)
+            sudo systemctl enable systemd-timesyncd
+            sudo systemctl start systemd-timesyncd
         fi
     fi
 fi
@@ -335,8 +334,7 @@ PLIST_FILE_LABEL="org.ioBroker.LaunchAtLogin"
 LAUNCHCTL_FILE="/Users/${IOB_USER}/Library/LaunchAgents/${PLIST_FILE_LABEL}.plist"
 if [ -f "$LAUNCHCTL_FILE" ]; then
     # Enable startup and start the service
-    launchctl list ${PLIST_FILE_LABEL} &>/dev/null
-    if [ $? -eq 0 ]; then
+    if launchctl list ${PLIST_FILE_LABEL} &>/dev/null; then
         launchctl unload -w $LAUNCHCTL_FILE
     fi
     rm "$LAUNCHCTL_FILE"
@@ -677,8 +675,7 @@ elif [ "$INITSYSTEM" = "launchctl" ]; then
     echo "$PLIST_FILE" >$SERVICE_FILENAME
 
     # Enable startup and start the service
-    launchctl list ${PLIST_FILE_LABEL} &>/dev/null
-    if [ $? -eq 0 ]; then
+    if launchctl list ${PLIST_FILE_LABEL} &>/dev/null; then
         echo "Reloading service ${PLIST_FILE_LABEL}"
         launchctl unload -w $SERVICE_FILENAME
     fi
