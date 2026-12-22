@@ -1,5 +1,5 @@
 # Changelog for Windows-Installer-NPX
-## **WORK IN PROGRESS**
+## 7.2.0 (2026-12-22)
 * Windows: Fixed the installation with js-controller 8, which stopped with `'iob' is not recognized as an internal or external command`: the settings are now created with `iobroker setup first`, which js-controller 8 no longer runs during `npm install`
 
 ## 7.1.0 (2026-10-27)

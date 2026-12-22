@@ -1,6 +1,6 @@
 {
   "name": "@iobroker/install",
-  "version": "7.1.0",
+  "version": "7.2.0",
   "optionalDependencies": {
     "dotenv": "^18.0.9",
     "windows-shortcuts": "^0.1.6"
