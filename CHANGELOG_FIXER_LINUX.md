@@ -1,5 +1,8 @@
 # Changelog for Linux-Fixer-Script
 
+## 2026-12-22
+* The fixer validates the entered username before creating the account: only lowercase letters, digits, '-' and '_' are accepted, starting with a lowercase letter or '_', max. 32 characters (same rule as check_username in diag.sh); an invalid name is re-asked instead of being passed to useradd, which would also accept capital letters and umlauts that regularly break mail, SMB and 'sudo -u' handling
+
 ## 2026-12-21
 * Removed the `--allow-root` option of the `iob` wrapper. Under systemd `iob` refuses to run as root, except for `start`, `stop` and `restart`; use a normal user account with sudo rights instead, or run `fix.sh` directly if root is the only account you can reach
 * `iob diag` returns the exit status of diag.sh where its output goes through `tee`, instead of always reporting success

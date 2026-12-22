@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Increase this version number whenever you update the fixer
-FIXER_VERSION="2026-12-21" # format YYYY-MM-DD
+FIXER_VERSION="2026-12-22" # format YYYY-MM-DD
 
 export DEBIAN_FRONTEND=noninteractive
 
@@ -139,8 +139,18 @@ fi
 if [[ $(ps -p 1 -o comm=) == "systemd" ]] && [[ "$(whoami)" = "root" || "$(whoami)" = "iobroker" ]]; then
     # Prompt for username
     if ask_yes_no "User account" "It seems you run ioBroker as root or the iobroker user. This is not recommended.\nFor security reasons a default user should be created. This user will be enabled to temporarily switch to root via 'sudo'.\nA root login is not required in most Linux Distributions.\nDo you want to setup a user now?"; then
-        ask_text "User account" "Enter the username for a new user (Not 'root' and not 'iobroker'!): "
-        USERNAME=$ANSWER
+        # Validate the username before creating the account: same rule as check_username
+        # in diag.sh (Debian/POSIX conventions, see adduser.conf(5) and useradd(8)).
+        # useradd alone would also accept capital letters and umlauts, which regularly
+        # break mail, SMB and 'sudo -u' handling, so an invalid name is re-asked.
+        while true; do
+            ask_text "User account" "Enter the username for a new user (Not 'root' and not 'iobroker'!): "
+            USERNAME=$ANSWER
+            if [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]{0,31}[$]?$ ]]; then
+                break
+            fi
+            tui_say "User account" "The username '$USERNAME' is not allowed. Allowed are lowercase letters, digits, '-' and '_', starting with a lowercase letter or '_', max. 32 characters (capital letters and umlauts regularly cause issues with mail, SMB and 'sudo -u')."
+        done
 
         # Check if the user already exists
         if id "$USERNAME" &>/dev/null; then
