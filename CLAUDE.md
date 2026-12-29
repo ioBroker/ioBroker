@@ -134,7 +134,8 @@ directly (`./fix_installation.sh`), not via `iob fix`.
 - routes `start`/`stop`/`restart` (exactly one argument) to `systemctl`, `launchctl`, or init.d;
 - intercepts `fix`, `diag`, `nodejs-update`, `docker`, downloads the remote script as `$IOB_USER` and
   runs it with all remaining options (`"$@"`);
-- refuses to run as root unless `--allow-root` is passed;
+- refuses to run as root under systemd (the `--allow-root` bypass was removed); `start`/`stop`/`restart` only warn.
+  The launchctl and init.d wrappers have no such check;
 - passes everything else through to `node node_modules/iobroker.js-controller/iobroker.js`.
 
 `$IOB_DIR` is `/opt/iobroker` on Linux **and FreeBSD**, `/usr/local/iobroker` on macOS — resolved by

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Increase this version number whenever you update the fixer
-FIXER_VERSION="2026-10-29" # format YYYY-MM-DD
+FIXER_VERSION="2026-12-22" # format YYYY-MM-DD
 
 export DEBIAN_FRONTEND=noninteractive
 
@@ -44,8 +44,7 @@ rm ~/$LIB_NAME
 # get and load the LIB => END
 
 # test one function of the library
-RET=$(get_lib_version)
-if [ $? -ne 0 ]; then
+if ! RET=$(get_lib_version); then
     echo "Installer/Fixer: library $LIB_NAME could not be loaded!"
     exit 1
 fi
@@ -139,8 +138,18 @@ fi
 if [[ $(ps -p 1 -o comm=) == "systemd" ]] && [[ "$(whoami)" = "root" || "$(whoami)" = "iobroker" ]]; then
     # Prompt for username
     if ask_yes_no "User account" "It seems you run ioBroker as root or the iobroker user. This is not recommended.\nFor security reasons a default user should be created. This user will be enabled to temporarily switch to root via 'sudo'.\nA root login is not required in most Linux Distributions.\nDo you want to setup a user now?"; then
-        ask_text "User account" "Enter the username for a new user (Not 'root' and not 'iobroker'!): "
-        USERNAME=$ANSWER
+        # Validate the username before creating the account: same rule as check_username
+        # in diag.sh (Debian/POSIX conventions, see adduser.conf(5) and useradd(8)).
+        # useradd alone would also accept capital letters and umlauts, which regularly
+        # break mail, SMB and 'sudo -u' handling, so an invalid name is re-asked.
+        while true; do
+            ask_text "User account" "Enter the username for a new user (Not 'root' and not 'iobroker'!): "
+            USERNAME=$ANSWER
+            if [[ "$USERNAME" =~ ^[a-z_][a-z0-9_-]{0,31}[$]?$ ]]; then
+                break
+            fi
+            tui_say "User account" "The username '$USERNAME' is not allowed. Allowed are lowercase letters, digits, '-' and '_', starting with a lowercase letter or '_', max. 32 characters (capital letters and umlauts regularly cause issues with mail, SMB and 'sudo -u')."
+        done
 
         # Check if the user already exists
         if id "$USERNAME" &>/dev/null; then
@@ -201,12 +210,12 @@ if [[ $(ps -p 1 -o comm=) == "systemd" ]]; then
                 echo "Setting up timezone"
                 ask_text "Timezone" "Enter the timezone for the server (default is Europe/Berlin): "
                 TIMEZONE=${ANSWER:-"Europe/Berlin"}
-                $(sudo timedatectl set-timezone "$TIMEZONE")
+                sudo timedatectl set-timezone "$TIMEZONE"
             fi
             # Set up time synchronization with systemd-timesyncd
             echo "Setting up time synchronization with systemd-timesyncd"
-            $(sudo systemctl enable systemd-timesyncd)
-            $(sudo systemctl start systemd-timesyncd)
+            sudo systemctl enable systemd-timesyncd
+            sudo systemctl start systemd-timesyncd
         fi
     fi
 fi
@@ -325,8 +334,7 @@ PLIST_FILE_LABEL="org.ioBroker.LaunchAtLogin"
 LAUNCHCTL_FILE="/Users/${IOB_USER}/Library/LaunchAgents/${PLIST_FILE_LABEL}.plist"
 if [ -f "$LAUNCHCTL_FILE" ]; then
     # Enable startup and start the service
-    launchctl list ${PLIST_FILE_LABEL} &>/dev/null
-    if [ $? -eq 0 ]; then
+    if launchctl list ${PLIST_FILE_LABEL} &>/dev/null; then
         launchctl unload -w $LAUNCHCTL_FILE
     fi
     rm "$LAUNCHCTL_FILE"
@@ -365,40 +373,31 @@ if [ "$INITSYSTEM" = "systemd" ]; then
     IOB_EXECUTABLE=$(
         cat <<-EOF
 		#!$BASH_CMDLINE
-		# --allow-root is matched as an exact argument, not as a substring: an object id
-		# or state name that happens to contain that text must not slip past the root guard.
-		iob_allow_root=false
-		for a in "\$@"; do if [ "\$a" = "--allow-root" ]; then iob_allow_root=true; break; fi; done
 		if (( \$# == 1 )) && ([ "\$1" = "start" ] || [ "\$1" = "stop" ] || [ "\$1" = "restart" ]); then
-            if [ "\$(id -u)" = 0 ] && [ "\$iob_allow_root" != true ]; then
-                echo -e "\n***For security reasons ioBroker should not be run or administrated as root.***\nBy default only a user that is member of "iobroker" group can execute ioBroker commands.\nPlease execute 'iob fix --allow-root' to create an appropriate setup!"
+            if [ "\$(id -u)" = 0 ]; then
+                echo -e "\n***For security reasons ioBroker should not be run or administrated as root.***\nBy default only a user that is member of "iobroker" group can execute ioBroker commands.\nPlease read the Documentation on how to set up such a user, if not done yet."
             fi
 			sudo systemctl \$1 iobroker
 			exit \$?
 		fi
-		if [ "\$(id -u)" = 0 ] && [ "\$iob_allow_root" != true ]; then
-			echo -e "\n***For security reasons ioBroker should not be run or administrated as root.***\nBy default only a user that is member of "iobroker" group can execute ioBroker commands.\nPlease read the Documentation on how to set up such a user, if not done yet.\nOnly in very special cases you can run iobroker commands by adding the "--allow-root" option at the end of the command line.\nPlease note that this option may be disabled in the future, so please change your setup accordingly now."
+		if [ "\$(id -u)" = 0 ]; then
+			echo -e "\n***For security reasons ioBroker should not be run or administrated as root.***\nBy default only a user that is member of "iobroker" group can execute ioBroker commands.\nPlease read the Documentation on how to set up such a user, if not done yet.\nUse a normal user account that has sudo rights - not root, and not the iobroker user,\nbecause the fixer skips the account and sudoers repair when it runs as that user.\nIf root is the only account you can reach, run the script directly instead:\n  f=\\\$(mktemp) && curl -sLf $FIXER_URL -o \\\$f && bash \\\$f; rm -f \\\$f" >&2
 			exit 1;
-		elif [ "\$(id -u)" -gt 0 ] && [ "\$iob_allow_root" = true ]; then
-            echo "Ignoring --allow-root: it only has an effect when running as root." >&2;
-        fi
+		fi
 		if [ "\$1" = "fix" ]; then
 			shift
 			sudo -u $IOB_USER curl -sLf $FIXER_URL --output /home/$IOB_USER/.fix.sh && bash /home/$IOB_USER/.fix.sh "\$@"
 		elif [ "\$1" = "nodejs-update" ]; then
 			shift
-			# --allow-root is a wrapper flag, handled above. node-update.sh does not
-			# know it and its catch-all branch would take it for a version number,
-			# so "iob nodejs-update --dry-run --allow-root" would fail. Drop it here.
-			nu_args=()
-			for a in "\$@"; do if [ "\$a" != "--allow-root" ]; then nu_args+=("\$a"); fi; done
-			sudo -u $IOB_USER curl -sLf $NODE_UPDATER_URL --output /home/$IOB_USER/.nodejs-update.sh && bash /home/$IOB_USER/.nodejs-update.sh "\${nu_args[@]}"
+			sudo -u $IOB_USER curl -sLf $NODE_UPDATER_URL --output /home/$IOB_USER/.nodejs-update.sh && bash /home/$IOB_USER/.nodejs-update.sh "\$@"
 		elif [ "\$1" = "docker" ]; then
 			shift
 			sudo -u $IOB_USER curl -sLf $DOCKER_URL --output /home/$IOB_USER/.docker.sh && bash /home/$IOB_USER/.docker.sh "\$@"
 		elif [ "\$1" = "diag" ]; then
 			shift
-		  sudo -u $IOB_USER curl -sLf $DIAG_URL --output /home/$IOB_USER/.diag.sh && bash /home/$IOB_USER/.diag.sh "\$@" | sudo -u $IOB_USER tee /home/$IOB_USER/iob_diag.log
+			# without pipefail the exit status would be that of tee, hiding a failed diag.sh
+			set -o pipefail
+			sudo -u $IOB_USER curl -sLf $DIAG_URL --output /home/$IOB_USER/.diag.sh && bash /home/$IOB_USER/.diag.sh "\$@" | sudo -u $IOB_USER tee /home/$IOB_USER/iob_diag.log
 		else
 			$IOB_NODE_CMDLINE $CONTROLLER_DIR/iobroker.js "\$@"
 		fi
@@ -419,18 +418,15 @@ elif [ "$INITSYSTEM" = "launchctl" ]; then
 			sudo -u $IOB_USER curl -sLf $FIXER_URL --output /Users/$IOB_USER/.fix.sh && bash /Users/$IOB_USER/.fix.sh "\$@"
 		elif [ "\$1" = "nodejs-update" ]; then
 			shift
-			# --allow-root is a wrapper flag, handled above. node-update.sh does not
-			# know it and its catch-all branch would take it for a version number,
-			# so "iob nodejs-update --dry-run --allow-root" would fail. Drop it here.
-			nu_args=()
-			for a in "\$@"; do if [ "\$a" != "--allow-root" ]; then nu_args+=("\$a"); fi; done
-			sudo -u $IOB_USER curl -sLf $NODE_UPDATER_URL --output /Users/$IOB_USER/.nodejs-update.sh && bash /Users/$IOB_USER/.nodejs-update.sh "\${nu_args[@]}"
+			sudo -u $IOB_USER curl -sLf $NODE_UPDATER_URL --output /Users/$IOB_USER/.nodejs-update.sh && bash /Users/$IOB_USER/.nodejs-update.sh "\$@"
 		elif [ "\$1" = "docker" ]; then
 			shift
 			sudo -u $IOB_USER curl -sLf $DOCKER_URL --output /Users/$IOB_USER/.docker.sh && bash /Users/$IOB_USER/.docker.sh "\$@"
 		elif [ "\$1" = "diag" ]; then
 			shift
-		  sudo -u $IOB_USER curl -sLf $DIAG_URL --output /Users/$IOB_USER/.diag.sh && bash /Users/$IOB_USER/.diag.sh "\$@" | sudo -u $IOB_USER tee /Users/$IOB_USER/iob_diag.log
+			# without pipefail the exit status would be that of tee, hiding a failed diag.sh
+			set -o pipefail
+			sudo -u $IOB_USER curl -sLf $DIAG_URL --output /Users/$IOB_USER/.diag.sh && bash /Users/$IOB_USER/.diag.sh "\$@" | sudo -u $IOB_USER tee /Users/$IOB_USER/iob_diag.log
 		else
 			$IOB_NODE_CMDLINE $CONTROLLER_DIR/iobroker.js "\$@"
 		fi
@@ -445,18 +441,15 @@ else
 			sudo -u $IOB_USER curl -sLf $FIXER_URL --output /home/$IOB_USER/.fix.sh && bash /home/$IOB_USER/.fix.sh "\$@"
 		elif [ "\$1" = "nodejs-update" ]; then
 			shift
-			# --allow-root is a wrapper flag, handled above. node-update.sh does not
-			# know it and its catch-all branch would take it for a version number,
-			# so "iob nodejs-update --dry-run --allow-root" would fail. Drop it here.
-			nu_args=()
-			for a in "\$@"; do if [ "\$a" != "--allow-root" ]; then nu_args+=("\$a"); fi; done
-			sudo -u $IOB_USER curl -sLf $NODE_UPDATER_URL --output /home/$IOB_USER/.nodejs-update.sh && bash /home/$IOB_USER/.nodejs-update.sh "\${nu_args[@]}"
+			sudo -u $IOB_USER curl -sLf $NODE_UPDATER_URL --output /home/$IOB_USER/.nodejs-update.sh && bash /home/$IOB_USER/.nodejs-update.sh "\$@"
 		elif [ "\$1" = "docker" ]; then
 			shift
 			sudo -u $IOB_USER curl -sLf $DOCKER_URL --output /home/$IOB_USER/.docker.sh && bash /home/$IOB_USER/.docker.sh "\$@"
 		elif [ "\$1" = "diag" ]; then
 			shift
-		  sudo -u $IOB_USER curl -sLf $DIAG_URL --output /home/$IOB_USER/.diag.sh && bash /home/$IOB_USER/.diag.sh "\$@" | sudo -u $IOB_USER tee /home/$IOB_USER/iob_diag.log
+			# without pipefail the exit status would be that of tee, hiding a failed diag.sh
+			set -o pipefail
+			sudo -u $IOB_USER curl -sLf $DIAG_URL --output /home/$IOB_USER/.diag.sh && bash /home/$IOB_USER/.diag.sh "\$@" | sudo -u $IOB_USER tee /home/$IOB_USER/iob_diag.log
 		else
 			$IOB_NODE_CMDLINE $CONTROLLER_DIR/iobroker.js "\$@"
 		fi
@@ -682,8 +675,7 @@ elif [ "$INITSYSTEM" = "launchctl" ]; then
     echo "$PLIST_FILE" >$SERVICE_FILENAME
 
     # Enable startup and start the service
-    launchctl list ${PLIST_FILE_LABEL} &>/dev/null
-    if [ $? -eq 0 ]; then
+    if launchctl list ${PLIST_FILE_LABEL} &>/dev/null; then
         echo "Reloading service ${PLIST_FILE_LABEL}"
         launchctl unload -w $SERVICE_FILENAME
     fi

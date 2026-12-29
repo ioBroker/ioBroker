@@ -11,7 +11,7 @@
 #
 # THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-SKRIPTV="2026-11-18" #version of this script
+SKRIPTV="2026-12-21" #version of this script
 
 # written to help getting information about the environment the ioBroker installation is running in
 
@@ -31,7 +31,6 @@ Optionen:
   --short / -s      Alias für --summary.
   --kurz / -k       Alias für --summary.
   --zusammenfassung Alias für --summary (deutsch).
-  --allow-root      Erlaubt die Ausführung als Root (nicht empfohlen).
 
 Beispiele:
   $0 --de              # Deutsche Ausgabe
@@ -52,8 +51,15 @@ fi
 DOCKER=/opt/scripts/.docker_config/.thisisdocker
 #if [[ -f "/opt/scripts/.docker_config/.thisisdocker" ]]
 if [[ $(id -u) -eq 0 ]] && [[ ! -f "$DOCKER" ]]; then
-    printf "You should not be root on your system!\nBetter use your standard user!\n\n"
-    sleep 15
+    # Hard stop, not a warning: every iob call below goes through the wrapper, which
+    # refuses to run as root. The queries would return nothing and the report would look
+    # complete while missing versions, instances and counts.
+    printf "This script cannot run as root.\n\n"
+    printf "It queries ioBroker through the iob command, which refuses to run as root,\n"
+    printf "so the report would silently come out empty.\n\n"
+    printf "Run it as a normal user that is a member of the iobroker group:\n"
+    printf "  iob diag\n"
+    exit 1
 fi
 clear
 if [[ "$*" =~ --de ]]; then SKRPTLANG="--de"; fi
@@ -89,8 +95,6 @@ HEADLINE='\033[34;107m'
 # VARIABLES
 export LC_ALL=C
 #NODE_MAJOR=22           this is the recommended major nodejs version for ioBroker, please adjust accordingly if the recommendation changes
-ALLOWROOT=""
-if [[ "$*" =~ "--allow-root" ]]; then ALLOWROOT="--allow-root"; fi
 MASKED=""
 if [[ "$*" =~ --unmask ]]; then MASKED="unmasked"; fi
 SUMMARY=""
@@ -98,8 +102,8 @@ if [[ "$*" =~ (--summary|--short|--zusammenfassung|--kurz|-s|-k) ]]; then SUMMAR
 ARCH=$(getconf LONG_BIT)
 HOST=$(uname -n)
 ID_LIKE=$(awk -F= '$1=="ID_LIKE" { print $2 ;}' /usr/lib/os-release | xargs)
-NODERECOM=$(iobroker state getValue system.host."$HOST".versions.nodeNewestNext $ALLOWROOT) #recommended node version
-NPMRECOM=$(iobroker state getValue system.host."$HOST".versions.npmNewestNext $ALLOWROOT)   #recommended npm version
+NODERECOM=$(iobroker state getValue system.host."$HOST".versions.nodeNewestNext) #recommended node version
+NPMRECOM=$(iobroker state getValue system.host."$HOST".versions.npmNewestNext)   #recommended npm version
 #NODEUSED=$(iobroker state getValue system.host."$HOST".versions.nodeCurrent);      #current node version in use
 #NPMUSED=$(iobroker state getValue system.host."$HOST".versions.npmCurrent);        #current npm version in use
 APT=0
@@ -107,7 +111,7 @@ INSTENV=0
 INSTENV2=0
 SYSTDDVIRT=""
 NODENOTCORR=0
-IOBLISTINST=$(iobroker list instances $ALLOWROOT)
+IOBLISTINST=$(iobroker list instances)
 NPMLS=$(cd /opt/iobroker && npm ls -a)
 
 # Determine the installation date: fallback chain with annotation of the method used
@@ -115,31 +119,43 @@ get_install_info() {
     # 1) Birth time of the root inode (epoch seconds; "-", "0" or empty = not available)
     local btime
     btime=$(stat -c %W / 2>/dev/null)
-    [[ "$btime" =~ ^[0-9]+$ && "$btime" -gt 0 ]] && { echo "$btime birthtime"; return; }
+    [[ "$btime" =~ ^[0-9]+$ && "$btime" -gt 0 ]] && {
+        echo "$btime birthtime"
+        return
+    }
 
     # 2) Arch-based systems: first pacman.log entry ≈ installation date
     local first_log ts
     first_log=$(head -n1 /var/log/pacman.log 2>/dev/null)
     if [[ "$first_log" =~ ^\[([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:+-]+)\] ]]; then
         ts=$(date -d "${BASH_REMATCH[1]}" +%s 2>/dev/null)
-        [[ -n "$ts" ]] && { echo "$ts pacmanlog"; return; }
+        [[ -n "$ts" ]] && {
+            echo "$ts pacmanlog"
+            return
+        }
     fi
 
     # 2b) Debian-based systems: first entry of the oldest dpkg.log ≈ installation date
     local dpkg_oldest first_line
-    dpkg_oldest=$(ls -v1 /var/log/dpkg.log* 2>/dev/null | tail -n1)
+    dpkg_oldest=$(find /var/log -maxdepth 1 -name 'dpkg.log*' | sort -V | tail -n1)
     if [[ -n "$dpkg_oldest" ]]; then
         first_line=$(zcat -f "$dpkg_oldest" 2>/dev/null | head -n1)
         if [[ "$first_line" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2}[[:space:]][0-9]{2}:[0-9]{2}:[0-9]{2}) ]]; then
             ts=$(date -d "${BASH_REMATCH[1]}" +%s 2>/dev/null)
-            [[ -n "$ts" ]] && { echo "$ts dpkglog"; return; }
+            [[ -n "$ts" ]] && {
+                echo "$ts dpkglog"
+                return
+            }
         fi
     fi
 
     # 3) Oldest file in /etc (birth time), also works on copied systems
     local oldest
     oldest=$(stat -c '%W %n' /etc/* 2>/dev/null | awk '$1>0' | sort -n | head -n1 | cut -d' ' -f1)
-    [[ -n "$oldest" ]] && { echo "$oldest etc-birthtime"; return; }
+    [[ -n "$oldest" ]] && {
+        echo "$oldest etc-birthtime"
+        return
+    }
 
     # 4) Last resort: mtime of / - unreliable, therefore only the final fallback
     local mtime_root
@@ -303,11 +319,11 @@ printf "\n%s%s%s\n" "Userland        : " "$(getconf LONG_BIT)" "bit"
 if [[ -n "$install_timestamp" ]] && ((days_since_install >= 0 && days_since_install < 36525)); then # 100 Jahre als Obergrenze
     if [[ "$SKRPTLANG" == "--de" ]]; then
         case "$install_method" in
-            pacmanlog)     note=" (ermittelt über pacman.log)" ;;
-            dpkglog)       note=" (ermittelt über dpkg-Log)" ;;
-            etc-birthtime) note=" (geschätzt: älteste Datei in /etc)" ;;
-            root-mtime)    note=" (grobe Schätzung: mtime von /)" ;;
-            *)             note="" ;;
+        pacmanlog) note=" (ermittelt über pacman.log)" ;;
+        dpkglog) note=" (ermittelt über dpkg-Log)" ;;
+        etc-birthtime) note=" (geschätzt: älteste Datei in /etc)" ;;
+        root-mtime) note=" (grobe Schätzung: mtime von /)" ;;
+        *) note="" ;;
         esac
         if [[ "$install_method" == "dpkglog" ]]; then
             INSTALL_STATUS="Das System wurde vor mindestens $days_since_install Tagen installiert (am oder vor dem $(date -d "@$install_timestamp" +%d.%m.%Y))$note."
@@ -316,11 +332,11 @@ if [[ -n "$install_timestamp" ]] && ((days_since_install >= 0 && days_since_inst
         fi
     else
         case "$install_method" in
-            pacmanlog)     note=" (determined via pacman.log)" ;;
-            dpkglog)       note=" (determined via dpkg log)" ;;
-            etc-birthtime) note=" (estimated: oldest file in /etc)" ;;
-            root-mtime)    note=" (rough estimate: mtime of /)" ;;
-            *)             note="" ;;
+        pacmanlog) note=" (determined via pacman.log)" ;;
+        dpkglog) note=" (determined via dpkg log)" ;;
+        etc-birthtime) note=" (estimated: oldest file in /etc)" ;;
+        root-mtime) note=" (rough estimate: mtime of /)" ;;
+        *) note="" ;;
         esac
         if [[ "$install_method" == "dpkglog" ]]; then
             INSTALL_STATUS="System was installed at least $days_since_install days ago (on or before $(date -d "@$install_timestamp" +%Y-%m-%d))$note."
@@ -350,7 +366,173 @@ check_architecture() {
     fi
 }
 
+# Check whether the hostname is a valid RFC 952 / RFC 1123 hostname.
+# LDH rule: letters, digits and hyphens only; a label must not start or end
+# with a hyphen and must not be longer than 63 characters. An '_' (frequently
+# found in Docker installations or manually set names) is NOT allowed and can
+# break e.g. TLS certificate generation (ERR_SSL_SERVER_CERT_BAD_FORMAT).
+check_hostname() {
+    local hn="${HOST%.}" label valid=1
+    if [[ -z "$hn" ]]; then
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "\n%b%s%b\n" "$YELLOW" "Der Hostname ist leer und sollte auf einen gültigen Namen gesetzt werden (RFC 952 / RFC 1123)." "$NC"
+        else
+            printf "\n%b%s%b\n" "$YELLOW" "Hostname is empty and should be set to a valid name (RFC 952 / RFC 1123)." "$NC"
+        fi
+        return
+    fi
+    local IFS=.
+    for label in $hn; do
+        [[ "$label" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$ ]] || valid=0
+    done
+    if ((valid == 1)); then
+        return # silently OK
+    fi
+    if [[ "$SKRPTLANG" == "--de" ]]; then
+        printf "\n%b%s%b\n" "$RED" "Der Hostname '$HOST' ist nicht RFC 952 / RFC 1123 konform (erlaubt: Buchstaben, Ziffern und '-', kein '-' am Label-Anfang/-Ende, max. 63 Zeichen je Label)." "$NC"
+        printf "%s\n" "Nicht standardkonforme Hostnamen (häufig mit '_' in Docker-Installationen) verursachen z. B. Probleme mit TLS-Zertifikaten (ERR_SSL_SERVER_CERT_BAD_FORMAT)."
+        printf "%s\n" "Bitte den Hostnamen anpassen (native: 'sudo hostnamectl set-hostname <name>' / Docker: 'hostname:' in der Compose bzw. '--hostname' beim 'docker run'; Container danach neu erstellen)."
+    else
+        printf "\n%b%s%b\n" "$RED" "The hostname '$HOST' is not RFC 952 / RFC 1123 compliant (allowed: letters, digits and '-', no leading/trailing '-', max. 63 characters per label)." "$NC"
+        printf "%s\n" "Non-compliant hostnames (frequently containing '_' in Docker installations) cause e.g. TLS certificate issues (ERR_SSL_SERVER_CERT_BAD_FORMAT)."
+        printf "%s\n" "Please change the hostname (native: 'sudo hostnamectl set-hostname <name>' / Docker: 'hostname:' in compose or '--hostname' with 'docker run'; recreate the container afterwards)."
+    fi
+}
+
+# Check whether the hostname can be resolved locally. An unresolvable hostname
+# breaks e.g. 'sudo' ("unable to resolve host ...") and several TLS checks.
+check_hosts() {
+    [[ -z "$HOST" ]] && return
+    local resolved
+    if command -v getent >/dev/null 2>&1; then
+        resolved=$(getent hosts "$HOST")
+    else
+        resolved=$(grep -w -- "$HOST" /etc/hosts 2>/dev/null)
+    fi
+    [[ -n "$resolved" ]] && return
+    if [[ "$SKRPTLANG" == "--de" ]]; then
+        printf "\n%b%s%b\n" "$RED" "Der Hostname '$HOST' ist lokal nicht auflösbar. Das führt z. B. zu 'sudo: unable to resolve host'." "$NC"
+        printf "%s\n" "Bitte den Hostnamen in /etc/hosts eintragen (Debian-Konvention: '127.0.1.1 $HOST', alternativ '127.0.0.1 $HOST')."
+    else
+        printf "\n%b%s%b\n" "$RED" "The hostname '$HOST' cannot be resolved locally. This leads to e.g. 'sudo: unable to resolve host'." "$NC"
+        printf "%s\n" "Please add the hostname to /etc/hosts (Debian convention: '127.0.1.1 $HOST', alternatively '127.0.0.1 $HOST')."
+    fi
+}
+
+# Warn when no FQDN can be determined at all, because sudo, TLS and mail rely
+# on it. (A total-length check is unnecessary here: 'uname -n' is limited to
+# 64 bytes by the kernel, so the RFC 1123 limit of 253 characters cannot be
+# exceeded anyway.)
+check_fqdn() {
+    local hn="${HOST%.}"
+    [[ -z "$hn" ]] && return
+    if ! hostname -f >/dev/null 2>&1; then
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "\n%b%s%b\n" "$YELLOW" "Der Hostname kann nicht zu einem vollqualifizierten Domänennamen (FQDN) aufgelöst werden. Bitte /etc/hosts prüfen." "$NC"
+        else
+            printf "\n%b%s%b\n" "$YELLOW" "The hostname cannot be resolved to a fully qualified domain name (FQDN). Please check /etc/hosts." "$NC"
+        fi
+    fi
+}
+
+# Check whether the locale referenced in /etc/default/locale is generated.
+# A missing locale causes e.g. 'perl: warning: Setting locale failed' and npm
+# installation errors.
+check_locale() {
+    [[ -f /etc/default/locale ]] || return
+    local lang short
+    lang=$(grep -oP '^LANG="?\K[^"]*' /etc/default/locale)
+    [[ -z "$lang" || "$lang" == "C" || "$lang" == "C.UTF-8" ]] && return
+    short="${lang%%.*}"
+    short="${short,,}"
+    if ! locale -a 2>/dev/null | awk -F. '{ print tolower($1) }' | grep -qxF -- "$short"; then
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "\n%b%s%b\n" "$RED" "Die Locale '$lang' ist in /etc/default/locale gesetzt, aber nicht generiert ('perl: warning: Setting locale failed')." "$NC"
+            printf "%s\n" "Bitte die Locale generieren ('sudo dpkg-reconfigure locales' bzw. 'sudo locale-gen') oder per 'iobroker fix' setzen lassen."
+        else
+            printf "\n%b%s%b\n" "$RED" "The locale '$lang' is set in /etc/default/locale but not generated ('perl: warning: Setting locale failed')." "$NC"
+            printf "%s\n" "Please generate the locale ('sudo dpkg-reconfigure locales' or 'sudo locale-gen') or set it via 'iobroker fix'."
+        fi
+    fi
+}
+
+# Check the ioBroker installation path for special characters (umlauts,
+# spaces, ...). They break adapter installations and npm. The path is
+# resolved from the iobroker command: the installer links it into the bin
+# path as a symlink to $IOB_DIR/iobroker (installer.sh: ln -sfn), so
+# readlink -f resolves to the real installation directory. This also works
+# when the js-controller is not running, and the process working directory
+# cannot be used instead: the systemd unit has no WorkingDirectory, so the
+# controller would run with cwd=/.
+check_path() {
+    local iob iobdir
+    iob=$(command -v iobroker 2>/dev/null || command -v iob 2>/dev/null)
+    [[ -z "$iob" ]] && return
+    iobdir=$(dirname "$(readlink -f "$iob")")
+    if [[ ! "$iobdir" =~ ^[A-Za-z0-9/._-]+$ ]]; then
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "\n%b%s%b\n" "$RED" "Der ioBroker-Installationspfad '$iobdir' enthält Sonderzeichen (Umlaute, Leerzeichen o. ä.). Das kann Adapter-Installationen und npm stören." "$NC"
+        else
+            printf "\n%b%s%b\n" "$RED" "The ioBroker installation path '$iobdir' contains special characters (umlauts, spaces etc.). This can break adapter installations and npm." "$NC"
+        fi
+    elif [[ "$iobdir" != /opt/iobroker* ]]; then
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "\n%b%s%b\n" "$YELLOW" "ioBroker ist nicht unter /opt/iobroker installiert (gefunden: '$iobdir'). Abweichende Pfade sind nicht die getestete Standardkonfiguration." "$NC"
+        else
+            printf "\n%b%s%b\n" "$YELLOW" "ioBroker is not installed under /opt/iobroker (found: '$iobdir'). Non-standard paths are not the tested default configuration." "$NC"
+        fi
+    fi
+}
+
+# Check whether the system clock is synchronized (NTP). A drifting clock
+# breaks TLS handshakes, token validations and schedules.
+check_ntp() {
+    [[ -f "$DOCKER" ]] && return # a container shares the host clock
+    command -v timedatectl >/dev/null 2>&1 || return
+    [[ $(ps -p 1 -o comm=) == "systemd" ]] || return
+    if [[ $(timedatectl show -p NTPSynchronized --value 2>/dev/null) == "no" ]]; then
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "\n%b%s%b\n" "$YELLOW" "Die Systemzeit ist nicht synchronisiert (kein NTP). Das kann TLS-Verbindungen, Token-Prüfungen und Zeitpläne stören. Kurz nach einem Neustart ist das temporär normal." "$NC"
+            printf "%s\n" "Bitte Zeitsynchronisierung aktivieren, z. B. mit 'sudo timedatectl set-ntp true'."
+        else
+            printf "\n%b%s%b\n" "$YELLOW" "The system clock is not synchronized (no NTP). This can break TLS connections, token validations and schedules. Right after a reboot this is temporarily normal." "$NC"
+            printf "%s\n" "Please enable time synchronization, e.g. with 'sudo timedatectl set-ntp true'."
+        fi
+    fi
+}
+
+# Check whether the usernames follow the Debian/POSIX conventions (useradd(8)):
+# lowercase letters, digits, hyphens and underscores, must start with a
+# lowercase letter or underscore, max. 32 characters. Unlike in hostnames an
+# '_' is allowed here; capital letters and umlauts however regularly break
+# scripts and 'sudo -u' handling.
+check_username() {
+    local users=("$(whoami)") u
+    [[ -n "${IOUSER:-}" ]] && users+=("$IOUSER")
+    for u in "${users[@]}"; do
+        if [[ ! "$u" =~ ^[a-z_][a-z0-9_-]{0,31}[$]?$ ]]; then
+            if [[ "$SKRPTLANG" == "--de" ]]; then
+                printf "\n%b%s%b\n" "$YELLOW" "Der Benutzername '$u' entspricht nicht den üblichen Konventionen (Kleinbuchstaben, Ziffern, '-' und '_', kein Großbuchstabe am Anfang, max. 32 Zeichen). Großbuchstaben und Umlaute im Benutzernamen verursachen regelmäßig Probleme in Skripten und bei 'sudo -u'." "$NC"
+            else
+                printf "\n%b%s%b\n" "$YELLOW" "The username '$u' does not follow the usual conventions (lowercase letters, digits, '-' and '_', no leading capital letter, max. 32 characters). Capital letters and umlauts in usernames regularly cause issues in scripts and with 'sudo -u'." "$NC"
+            fi
+        fi
+    done
+}
+
 check_architecture
+
+check_hostname
+
+check_hosts
+
+check_fqdn
+
+check_locale
+
+check_path
+
+check_ntp
 
 printf "\n%s\n" "Systemuptime and Load:"
 uptime
@@ -369,27 +551,27 @@ fi
 if [[ "$CPU_TEMP" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
     TEMPCAT=$(awk -v t="$CPU_TEMP" 'BEGIN{print (t>=80)?"crit":(t>=70)?"warn":"ok"}')
     case "$TEMPCAT" in
-        crit)
-            if [[ "$SKRPTLANG" == "--de" ]]; then
-                printf "%b%s%s%s°C%s\n" "$RED" "CPU-Temperatur   : " "$CPU_TEMP" " - KRITISCH, Kühlung/Lüftung prüfen!" "$NC"
-            else
-                printf "%b%s%s%s°C%s\n" "$RED" "CPU temperature  : " "$CPU_TEMP" " - CRITICAL, cooling/airflow check required!" "$NC"
-            fi
-            ;;
-        warn)
-            if [[ "$SKRPTLANG" == "--de" ]]; then
-                printf "%b%s%s%s°C%s\n" "$YELLOW" "CPU-Temperatur   : " "$CPU_TEMP" " - erhöht, bitte im Auge behalten" "$NC"
-            else
-                printf "%b%s%s%s°C%s\n" "$YELLOW" "CPU temperature  : " "$CPU_TEMP" " - elevated, keep an eye on it" "$NC"
-            fi
-            ;;
-        *)
-            if [[ "$SKRPTLANG" == "--de" ]]; then
-                printf "%s%s°C\n" "CPU-Temperatur   : " "$CPU_TEMP"
-            else
-                printf "%s%s°C\n" "CPU temperature  : " "$CPU_TEMP"
-            fi
-            ;;
+    crit)
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "%b%s%s%s°C%s\n" "$RED" "CPU-Temperatur   : " "$CPU_TEMP" " - KRITISCH, Kühlung/Lüftung prüfen!" "$NC"
+        else
+            printf "%b%s%s%s°C%s\n" "$RED" "CPU temperature  : " "$CPU_TEMP" " - CRITICAL, cooling/airflow check required!" "$NC"
+        fi
+        ;;
+    warn)
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "%b%s%s%s°C%s\n" "$YELLOW" "CPU-Temperatur   : " "$CPU_TEMP" " - erhöht, bitte im Auge behalten" "$NC"
+        else
+            printf "%b%s%s%s°C%s\n" "$YELLOW" "CPU temperature  : " "$CPU_TEMP" " - elevated, keep an eye on it" "$NC"
+        fi
+        ;;
+    *)
+        if [[ "$SKRPTLANG" == "--de" ]]; then
+            printf "%s%s°C\n" "CPU-Temperatur   : " "$CPU_TEMP"
+        else
+            printf "%s%s°C\n" "CPU temperature  : " "$CPU_TEMP"
+        fi
+        ;;
     esac
 fi
 
@@ -650,30 +832,35 @@ if [[ $(type -P "vcgencmd" 2>/dev/null) = *"/vcgencmd" ]]; then
         [19]="Soft temperature limit has occurred"
     )
 
-    THROTTLED_OUTPUT=$(vcgencmd get_throttled)
-    THROTTLED_HEX=${THROTTLED_OUTPUT#*x}
-    THROTTLED_HEX=${THROTTLED_HEX:-0}
-    VAL=$((16#$THROTTLED_HEX))
+    THROTTLED_OUTPUT=$(vcgencmd get_throttled 2>/dev/null)
+    # 'vcgencmd' may print an error message instead of 'throttled=0x...', e.g. inside a
+    # container or without permission to access /dev/vcio. Only a well-formed value is
+    # decoded; otherwise the status is unknown and must not be reported as "no issues".
+    if [[ $THROTTLED_OUTPUT =~ ^throttled=0x([0-9a-fA-F]+)$ ]]; then
+        VAL=$((16#${BASH_REMATCH[1]}))
 
-    echo "Current issues:"
-    CURRENT=$((VAL & 0xF))
-    if [ "$CURRENT" -eq 0 ]; then
-        printf "\e[32mNo throttling issues detected.\e[0m\n"
-    else
-        for ((b = 0; b < 4; b++)); do
-            ((CURRENT & (1 << b))) && echo "~ ${ISSUES_MAP[$b]}"
-        done
-    fi
+        echo "Current issues:"
+        CURRENT=$((VAL & 0xF))
+        if [ "$CURRENT" -eq 0 ]; then
+            printf "\e[32mNo throttling issues detected.\e[0m\n"
+        else
+            for ((b = 0; b < 4; b++)); do
+                ((CURRENT & (1 << b))) && echo "~ ${ISSUES_MAP[$b]}"
+            done
+        fi
 
-    echo ""
-    printf "Previously detected issues:\n"
-    PAST=$(((VAL >> 16) & 0xF))
-    if [ "$PAST" -eq 0 ]; then
-        printf "\e[32mNo throttling issues detected.\e[0m\n"
+        echo ""
+        printf "Previously detected issues:\n"
+        PAST=$(((VAL >> 16) & 0xF))
+        if [ "$PAST" -eq 0 ]; then
+            printf "\e[32mNo throttling issues detected.\e[0m\n"
+        else
+            for ((b = 0; b < 4; b++)); do
+                ((PAST & (1 << b))) && echo "~ ${ISSUES_MAP[$((16 + b))]}"
+            done
+        fi
     else
-        for ((b = 0; b < 4; b++)); do
-            ((PAST & (1 << b))) && echo "~ ${ISSUES_MAP[$((16 + b))]}"
-        done
+        printf "%sThrottling status could not be read ('vcgencmd get_throttled' failed).%s\n" "$YELLOW" "$NC"
     fi
     true
 fi
@@ -771,6 +958,9 @@ else
         printf "\n%s" "Run 'iobroker fix' or use the system tools to create a user."
     fi
 fi
+
+check_username
+
 printf "\n\n%b%s%b" "$HEADLINE" "*** DISPLAY-SERVER SETUP ***" "$NC"
 
 if [ -n "$WAYLAND_DISPLAY" ]; then
@@ -916,7 +1106,7 @@ NEWESTBACKUPFILE=$(find /opt/iobroker/backups/ -type f -exec stat -c '%Y %n' {} 
 if [[ -n "$NEWESTBACKUPFILE" ]]; then
     BACKUPTS=${NEWESTBACKUPFILE%% *}
     BACKUPFILE=${NEWESTBACKUPFILE#* }
-    BACKUPAGE=$(( ($(date +%s) - BACKUPTS) / 86400 ))
+    BACKUPAGE=$((($(date +%s) - BACKUPTS) / 86400))
     if ((BACKUPAGE > 7)); then
         if [[ "$SKRPTLANG" == "--de" ]]; then
             printf "%b%s%d%s%b\n" "$YELLOW" "Das letzte lokale Backup ist " "$BACKUPAGE" " Tage alt: $BACKUPFILE - bitte die Backup-Konfiguration prüfen!" "$NC"
@@ -1344,11 +1534,23 @@ fi
 
 check_architecture
 
+check_hostname
+
+check_hosts
+
+check_fqdn
+
+check_locale
+
+check_path
+
+check_ntp
+
 printf "\n\n%b%s%b" "$HEADLINE" "*** ioBroker-Installation ***" "$NC"
 printf "\n%b%s%b\n" "$GREEN" "ioBroker Status" "$NC"
-iob status $ALLOWROOT
+iob status
 printf "\n%b%s%b\n" "$GREEN" "Hosts:" "$NC"
-IOBHOSTS=$(iob list hosts $ALLOWROOT 2>/dev/null)
+IOBHOSTS=$(iob list hosts 2>/dev/null)
 printf "%s\n" "$IOBHOSTS"
 
 # Compare controller uptime with system uptime (restart after system boot?)
@@ -1365,7 +1567,7 @@ if [ ! -f "$DOCKER" ] && [[ -r /proc/uptime ]]; then
 fi
 
 printf "\n%b%s%b" "$GREEN" "Core adapters versions" "$NC"
-JSCONTROLLERVER=$(iob -v $ALLOWROOT)
+JSCONTROLLERVER=$(iob -v)
 printf "\n%s\t%s" "js-controller: " "$JSCONTROLLERVER"
 if [[ "$JSCONTROLLERVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+- ]]; then
     if [[ "$SKRPTLANG" == "--de" ]]; then
@@ -1374,12 +1576,12 @@ if [[ "$JSCONTROLLERVER" =~ ^[0-9]+\.[0-9]+\.[0-9]+- ]]; then
         printf "\n%b%s%s%s%b\n" "$YELLOW" "ATTENTION: The js-controller '" "$JSCONTROLLERVER" "' is a pre-release/nightly build! Such versions are not meant for production use." "$NC"
     fi
 fi
-printf "\n%s\t\t%s" "admin: " "$(iob version admin $ALLOWROOT)"
-printf "\n%s\t%s" "javascript: " "$(iob version javascript $ALLOWROOT)"
+printf "\n%s\t\t%s" "admin: " "$(iob version admin)"
+printf "\n%s\t%s" "javascript: " "$(iob version javascript)"
 
 # Admin authentication status (native.auth of admin.0)
 printf "\n"
-ADMAUTHRESULT=$(iobroker object get system.adapter.admin.0 $ALLOWROOT 2>/dev/null | tr -d '[:space:]')
+ADMAUTHRESULT=$(iobroker object get system.adapter.admin.0 2>/dev/null | tr -d '[:space:]')
 if grep -q '"auth":true' <<<"$ADMAUTHRESULT" 2>/dev/null; then
     if [[ "$SKRPTLANG" == "--de" ]]; then
         printf "%b%s%b\n" "$GREEN" "Admin: Anmeldung ist erzwungen ('Login erzwingen' aktiv)." "$NC"
@@ -1401,16 +1603,16 @@ printf "%b%s%b\n" "$GREEN" "Enabled adapters with bindings" "$NC"
 printf "%s" "$IOBLISTINST" | grep -E "enabled.*port"
 echo ""
 printf "\n%b%s%b\n" "$GREEN" "ioBroker-Repositories" "$NC"
-iob repo list $ALLOWROOT
+iob repo list
 printf "\n\n%b%s%b\n" "$GREEN" "Installed ioBroker-Adapters" "$NC"
-iob list adapters $ALLOWROOT
+iob list adapters
 printf "\n\n%b%s%b\n" "$GREEN" "ioBroker-Adapter Versions and update status" "$NC"
-iob update -i $ALLOWROOT
+iob update -i
 printf "\n\n%b%s%b\n" "$GREEN" "Objects and States" "$NC"
 echo "Please stand by - This may take a while"
-IOBOBJECTS=$(iob list objects $ALLOWROOT 2>/dev/null | wc -l)
+IOBOBJECTS=$(iob list objects 2>/dev/null | wc -l)
 printf "\n%s\t%d" "Objects: " "$IOBOBJECTS"
-IOBSTATES=$(iob list states $ALLOWROOT 2>/dev/null | wc -l)
+IOBSTATES=$(iob list states 2>/dev/null | wc -l)
 printf "\n%s\t%d" "States: " "$IOBSTATES"
 
 printf "\n\n%b%s%b\n\n" "$HEADLINE" "*** OS-Repositories and Updates ***" "$NC"
@@ -1531,12 +1733,12 @@ if ((${#EXISTINGLOGS[@]} > 0)); then
         # 1 = no matching lines, 2 = write error).
         { for f in "${EXISTINGLOGS[@]}"; do
             case "$f" in
-                *.gz) gzip -dc -- "$f" 2>/dev/null ;;
-                *) cat -- "$f" 2>/dev/null ;;
+            *.gz) gzip -dc -- "$f" 2>/dev/null ;;
+            *) cat -- "$f" 2>/dev/null ;;
             esac
-          done | sed "s/${ESEQ}\[[0-9;]*m//g" \
-            | grep -aP -- ' - (?:error|warn): |started with pid|restart loop detected|\x00' > "$TMPLOG" 2>/dev/null; }
-        if (( $? <= 1 )); then
+        done | sed "s/${ESEQ}\[[0-9;]*m//g" |
+            grep -aP -- ' - (?:error|warn): |started with pid|restart loop detected|\x00' >"$TMPLOG" 2>/dev/null; }
+        if (($? <= 1)); then
             LOGWRITEOK=1
         fi
     fi
@@ -1742,10 +1944,10 @@ fi
 
 if [[ "$SKRPTLANG" == "--de" ]]; then
     printf "\n%s\t%s" "Offene OS-Updates: " "$APT"
-    printf "\n%s\t%s" "Offene iob updates: " "$(iob update -u $ALLOWROOT | grep -c 'Updatable\|Updateable')"
+    printf "\n%s\t%s" "Offene iob updates: " "$(iob update -u | grep -c 'Updatable\|Updateable')"
 else
     printf "\n%s\t%s" "Pending OS-Updates: " "$APT"
-    printf "\n%s\t%s" "Pending iob updates: " "$(iob update -u $ALLOWROOT | grep -c 'Updatable\|Updateable')"
+    printf "\n%s\t%s" "Pending iob updates: " "$(iob update -u | grep -c 'Updatable\|Updateable')"
 fi
 
 # Additional short diagnostic info
@@ -1831,10 +2033,10 @@ printf "\n\n%s\n" "MEMORY: "
 free -ht --mega
 printf "\n%s%s\n" "Active iob-Instances: " "$(echo "$IOBLISTINST" | grep -c ^+)"
 
-printf "\n%s\n%s\t\t%s\n" "ioBroker Core:" "js-controller" "$(iob -v $ALLOWROOT)"
-printf "%s\t\t\t%s\t\t\n" "admin " "$(iob version admin $ALLOWROOT)"
-printf "\n%s\n%s\n" "ioBroker Status: " "$(iobroker status $ALLOWROOT)"
-iob repo list $ALLOWROOT | tail -n1
+printf "\n%s\n%s\t\t%s\n" "ioBroker Core:" "js-controller" "$(iob -v)"
+printf "%s\t\t\t%s\t\t\n" "admin " "$(iob version admin)"
+printf "\n%s\n%s\n" "ioBroker Status: " "$(iobroker status)"
+iob repo list | tail -n1
 
 # iobroker status all | grep MULTIHOSTSERVICE/enabled;
 printf "\n%s\n" "Status admin and web instance:"
@@ -1875,4 +2077,3 @@ else
     printf "\n%s\n\n" "=== Mark text until here for copying ==="
 fi
 exit
-
