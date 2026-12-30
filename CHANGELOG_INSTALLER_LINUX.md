@@ -1,5 +1,8 @@
 # Changelog for Linux-Installer-Script
 
+## 2026-12-31
+* The systemd variant of the `iob` wrapper now handles `iob diag` like the fixer and the other init system variants: output goes to stdout AND to `/home/$IOB_USER/iob_diag.log` via `tee` (previously only into the log via `&>`, which also hid interactive prompts like "Press any key"), and diag.sh runs as the invoking user instead of the iobroker user, so its internal sudo calls use the invoking user's rights instead of prompting for the nonexistent iobroker password; installer and fixer now generate the same diag line, see #809
+
 ## 2026-12-21
 * Removed the `--allow-root` option of the `iob` wrapper. Under systemd `iob` refuses to run as root, except for `start`, `stop` and `restart`; use a normal user account with sudo rights instead, or run `fix.sh` directly if root is the only account you can reach
 * `iob diag` returns the exit status of diag.sh where its output goes through `tee`, instead of always reporting success
