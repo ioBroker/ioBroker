@@ -4,7 +4,7 @@
 # ------------------------------
 # Increase this version number whenever you update the lib
 # ------------------------------
-LIBRARY_VERSION="2026-11-09" # format YYYY-MM-DD
+LIBRARY_VERSION="2026-12-30" # format YYYY-MM-DD
 
 # ------------------------------
 # Supported and suggested node versions
@@ -1076,6 +1076,9 @@ function set_some_common_params() {
 
     # Where the Docker helper script is located
     DOCKER_URL="https://iobroker.net/docker.sh"
+
+    # Where the full updater script is located
+    FULL_UPDATER_URL="https://iobroker.net/full_updater.sh"
 
     # Remember the full path of bash
     BASH_CMDLINE=$(which bash)

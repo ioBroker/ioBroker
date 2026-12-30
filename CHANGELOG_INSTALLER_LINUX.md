@@ -1,5 +1,8 @@
 # Changelog for Linux-Installer-Script
 
+## 2026-12-30
+* Added the `iob full-update` command to the `iob` wrapper, which downloads full_updater.sh from iobroker.net and runs it, like `iob fix`, `iob diag`, `iob nodejs-update` and `iob docker`
+
 ## 2026-12-21
 * Removed the `--allow-root` option of the `iob` wrapper. Under systemd `iob` refuses to run as root, except for `start`, `stop` and `restart`; use a normal user account with sudo rights instead, or run `fix.sh` directly if root is the only account you can reach
 * `iob diag` returns the exit status of diag.sh where its output goes through `tee`, instead of always reporting success

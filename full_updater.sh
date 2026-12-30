@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Increase this version number whenever you update the script
+VERSION="2026-12-30" # format YYYY-MM-DD
+
 # Define colors
 RED='\033[0;31m'
 GREEN='\033[0;32m'

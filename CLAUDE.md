@@ -181,6 +181,7 @@ adding a changelog entry:
 | `diag.sh`              | `SKRIPTV`           | `CHANGELOG_DIAG_LINUX.md`            |
 | `node-update.sh`       | `VERSION`           | `CHANGELOG_NODE_UPDATER.md`          |
 | `docker.sh`            | `VERSION`           | `CHANGELOG_DOCKER.md`                |
+| `full_updater.sh`      | `VERSION`           | `CHANGELOG_FULLUPDATE_LINUX.md`      |
 
 Changes to `lib-npx/` or `install/windows/` go in `CHANGELOG.md` (semver-versioned, the npm package).
 

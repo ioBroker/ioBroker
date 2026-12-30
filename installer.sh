@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Increase this version number whenever you update the installer
-INSTALLER_VERSION="2026-12-21" # format YYYY-MM-DD
+INSTALLER_VERSION="2026-12-30" # format YYYY-MM-DD
 
 # Check if this is a pure 64bit architecture
 
@@ -416,6 +416,9 @@ if [ "$INITSYSTEM" = "systemd" ]; then
 		elif [ "\$1" = "diag" ]; then
 			shift
 			sudo -u $IOB_USER curl -sLf $DIAG_URL --output /home/$IOB_USER/.diag.sh && sudo -u $IOB_USER bash /home/$IOB_USER/.diag.sh "\$@" &> /home/$IOB_USER/iob_diag.log
+		elif [ "\$1" = "full-update" ]; then
+			shift
+			sudo -u $IOB_USER curl -sLf $FULL_UPDATER_URL --output /home/$IOB_USER/.full_updater.sh && bash /home/$IOB_USER/.full_updater.sh "\$@"
 
 		else
 			$IOB_NODE_CMDLINE $CONTROLLER_DIR/iobroker.js "\$@"
@@ -446,6 +449,9 @@ elif [ "$INITSYSTEM" = "launchctl" ]; then
 			# without pipefail the exit status would be that of tee, hiding a failed diag.sh
 			set -o pipefail
 			sudo -u $IOB_USER curl -sLf $DIAG_URL --output /Users/$IOB_USER/.diag.sh && bash /Users/$IOB_USER/.diag.sh "\$@" | sudo -u $IOB_USER tee /Users/$IOB_USER/iob_diag.log
+		elif [ "\$1" = "full-update" ]; then
+			shift
+			sudo -u $IOB_USER curl -sLf $FULL_UPDATER_URL --output /Users/$IOB_USER/.full_updater.sh && bash /Users/$IOB_USER/.full_updater.sh "\$@"
 		else
 			$IOB_NODE_CMDLINE $CONTROLLER_DIR/iobroker.js "\$@"
 		fi
@@ -469,6 +475,9 @@ else
 			# without pipefail the exit status would be that of tee, hiding a failed diag.sh
 			set -o pipefail
 			sudo -u $IOB_USER curl -sLf $DIAG_URL --output /home/$IOB_USER/.diag.sh && bash /home/$IOB_USER/.diag.sh "\$@" | sudo -u $IOB_USER tee /home/$IOB_USER/iob_diag.log
+		elif [ "\$1" = "full-update" ]; then
+			shift
+			sudo -u $IOB_USER curl -sLf $FULL_UPDATER_URL --output /home/$IOB_USER/.full_updater.sh && bash /home/$IOB_USER/.full_updater.sh "\$@"
 		else
 			$IOB_NODE_CMDLINE $CONTROLLER_DIR/iobroker.js "\$@"
 		fi

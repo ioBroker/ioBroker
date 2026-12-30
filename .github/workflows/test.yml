@@ -72,6 +72,7 @@ jobs:
           diag.sh \
           node-update.sh \
           docker.sh \
+          full_updater.sh \
           .github/testFiles.sh \
           .github/testFreeBSD.sh \
           .github/tuiDrive.sh
