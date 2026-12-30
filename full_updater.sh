@@ -30,6 +30,7 @@ show_help() {
 Usage: $(basename "$0") [OPTIONS]
 
 A comprehensive update script for ioBroker and the underlying system.
+Version: $VERSION
 
 OPTIONS:
   -y, --yes           Automatically confirm ioBroker adapter upgrades (equivalent to 'iob upgrade all -y')
@@ -38,7 +39,7 @@ OPTIONS:
 DESCRIPTION:
   This script performs the following updates:
   1. Updates system package lists (apt-get update)
-  2. Performs system upgrade (apt-get upgrade)
+  2. Performs system upgrade (apt-get dist-upgrade)
   3. Updates Node.js capabilities if nodejs was updated
   4. Updates js-controller (iobroker upgrade self)
   5. Updates all ioBroker adapters (iobroker upgrade all)
@@ -240,13 +241,15 @@ is_multihost_secondary() {
     esac
 
     # Check if db_host is the host's own IP
-    hostname -I 2>/dev/null | tr ' ' "\n" | grep -qxF "$db_host" && return 1
+    # Process substitution instead of a pipe: with pipefail, "cmd | grep -q" can race
+    # (grep exits on the first match, cmd dies with SIGPIPE), see ShellCheck SC2337
+    grep -qxF "$db_host" < <(hostname -I 2>/dev/null | tr ' ' "\n") && return 1
     return 0
 }
 
 # Prüft, ob ein Debian-Paket wirklich installiert ist
 pkg_installed() {
-    dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'ok installed'
+    grep -q 'ok installed' < <(dpkg-query -W -f='${Status}' "$1" 2>/dev/null)
 }
 
 reboot_check() {
@@ -296,7 +299,7 @@ if [[ "$IS_CONTAINER" == false ]]; then
     echo ""
 
     # Check if nodejs will be updated
-    if sudo apt-get --dry-run "$APT_COMMAND" | grep -qE "^Inst nodejs "; then
+    if grep -qE "^Inst nodejs " < <(sudo apt-get --dry-run "$APT_COMMAND"); then
         nodejs_update=true
     fi
 
