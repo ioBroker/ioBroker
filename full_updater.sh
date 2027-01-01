@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Increase this version number whenever you update the script
-VERSION="2026-12-30" # format YYYY-MM-DD
+VERSION="2027-01-01" # format YYYY-MM-DD
 
 # Define colors
 RED='\033[0;31m'
@@ -46,6 +46,8 @@ DESCRIPTION:
 
   In Docker containers, OS package updates (apt-get) are skipped.
 
+  Only Debian-based Linux systems are supported.
+
   For Multihost Secondary systems:
   - js-controller upgrade must be done manually on each Secondary after Primary is updated
   - This script will warn and provide instructions for Secondary hosts
@@ -55,6 +57,28 @@ EXAMPLES:
   $(basename "$0") -y           # Run with automatic confirmation for adapter upgrades
   $(basename "$0") --help       # Show this help message
 EOF
+}
+
+# --- Platform and dependency checks (cf. node-update.sh) ---
+check_debian() {
+    if [[ ! -f /etc/debian_version ]]; then
+        printf '%b\n' "${RED}Error: 'iob full-update' is only supported on Debian-based Linux systems (Debian, Ubuntu, Raspberry Pi OS, ...).${NC}"
+        printf '%b\n' "${YELLOW}/etc/debian_version was not found - this does not seem to be a Debian-based system.${NC}"
+        exit 1
+    fi
+}
+
+check_dependencies() {
+    local deps=("apt-get" "dpkg-query" "flock" "getent" "iobroker" "node" "pgrep" "sudo" "timeout")
+    local missing=() dep
+    for dep in "${deps[@]}"; do
+        command -v "$dep" >/dev/null 2>&1 || missing+=("$dep")
+    done
+    if ((${#missing[@]} > 0)); then
+        printf '%b\n' "${RED}Error: Required command(s) not found: ${missing[*]}${NC}"
+        printf '%b\n' "${YELLOW}Please install the missing packages and try again (e.g. 'sudo apt-get install util-linux' provides 'flock').${NC}"
+        exit 1
+    fi
 }
 
 # --- Parse command line options ---
@@ -75,6 +99,11 @@ while [[ $# -gt 0 ]]; do
         ;;
     esac
 done
+
+# --- Platform and dependency checks ---
+# (--help and invalid options were already handled above and work on every platform)
+check_debian
+check_dependencies
 
 exec 200>"$LOCK_FILE"
 
@@ -158,6 +187,14 @@ stop_iobroker() {
 
     printf '%b\n\n' "${YELLOW}Stopping ioBroker...${NC}"
 
+    # Mark ioBroker as stopped by us BEFORE calling 'iobroker stop', so that
+    # cleanup restarts it even if we are interrupted (Ctrl+C, timeout) while
+    # stopping. Only when the controller is actually running: if it was already
+    # stopped, cleanup must not start it.
+    if pgrep -f "iobroker.js-controller" >/dev/null; then
+        IOB_WAS_STOPPED=true
+    fi
+
     timeout --foreground --kill-after=10s \
         "${STOP_TIMEOUT}s" iobroker stop || stop_result=$?
 
@@ -171,7 +208,6 @@ stop_iobroker() {
         return 1
     fi
 
-    IOB_WAS_STOPPED=true
     return 0
 }
 
@@ -195,35 +231,105 @@ wait_for_js_controller_stop() {
     return 0
 }
 
+# Check whether a TCP connection to host:port can be established
+port_accepts_connections() {
+    local host="$1" port="$2"
+
+    # "0.0.0.0"/"::" in iobroker.json mean "all interfaces" - connect via localhost
+    case "$host" in
+    "" | 0.0.0.0 | ::) host="127.0.0.1" ;;
+    esac
+
+    node -e '
+        const net = require("net");
+        const socket = net.connect({ host: process.argv[1], port: Number(process.argv[2]) });
+        socket.once("connect", () => { socket.end(); process.exit(0); });
+        socket.once("error", () => process.exit(1));
+        setTimeout(() => process.exit(1), 2000);
+    ' "$host" "$port" 2>/dev/null
+}
+
 # Function to wait until js-controller is fully started
 wait_for_js_controller_start() {
     printf '%b' "${YELLOW}Waiting until js-controller is fully started...${NC}"
-    local elapsed=0
+
+    # Read the configured DB connection points from iobroker.json and check whether
+    # the installed DB packages provide a server (same check as objectsDbHasServer/
+    # statesDbHasServer in js-controller).
+    # Output: "<objects_host> <objects_port> <objects_has_server> <states_host> <states_port> <states_has_server>"
+    local db_info
+    db_info=$(cd /opt/iobroker && node -e '
+        const c = require("/opt/iobroker/iobroker-data/iobroker.json");
+        const pick = (db, defaultPort) => {
+            db = db || {};
+            let host = db.host || "127.0.0.1";
+            if (Array.isArray(host)) host = host[0];
+            let port = db.port || defaultPort;
+            if (Array.isArray(port)) port = port[0];
+            return { host: String(host), port: Number(port), type: db.type || "jsonl" };
+        };
+        (async () => {
+            const o = pick(c.objects, 9001);
+            const s = pick(c.states, 9000);
+            let oServer = false;
+            let sServer = false;
+            try { oServer = !!(await import("@iobroker/db-objects-" + o.type)).Server; } catch { /* unknown DB type */ }
+            try { sServer = !!(await import("@iobroker/db-states-" + s.type)).Server; } catch { /* unknown DB type */ }
+            console.log([o.host, o.port, oServer, s.host, s.port, sServer].join(" "));
+        })();
+    ' 2>/dev/null) || db_info=""
+
+    local objects_host="127.0.0.1" objects_port=9001 objects_has_server=false
+    local states_host="127.0.0.1" states_port=9000 states_has_server=false
+    if [[ -n "$db_info" ]]; then
+        read -r objects_host objects_port objects_has_server states_host states_port states_has_server <<< "$db_info"
+    fi
 
     # Get hostname from iobroker.json using node (handles nested JSON)
     local IOB_HOST
     IOB_HOST=$(node -e 'const c=require("/opt/iobroker/iobroker-data/iobroker.json");console.log((c.system&&c.system.hostname)||require("os").hostname())' 2>/dev/null || hostname)
 
+    # SECONDS also counts the duration of the port and CLI checks, so the real
+    # timeout stays close to START_TIMEOUT (the old "elapsed" only counted sleep).
+    SECONDS=0
     while true; do
-        if [[ "$elapsed" -ge "$START_TIMEOUT" ]]; then
+        if ((SECONDS >= START_TIMEOUT)); then
             printf '\n%b\n' "${RED}Timeout: js-controller did not become alive within ${START_TIMEOUT} seconds.${NC}"
             return 1
         fi
 
-        # Check if host is alive
-        local alive_status
-        alive_status=$(iobroker state getvalue "system.host.${IOB_HOST}.alive" 2>/dev/null || echo "false")
+        local ports_ready=true
 
-        if [[ "$alive_status" == "true" ]]; then
-            # Additional wait time after upgrade
-            sleep 5
-            printf '\n%b\n\n' "${GREEN}Done.${NC}"
-            return 0
+        # If the DB packages provide a server, the CLI connects to it via TCP.
+        # Call the CLI only after the configured ports accept connections:
+        # otherwise the CLI opens the DB itself as a server after ~10 s and can
+        # lock the jsonl files while the controller is still starting
+        # (see dbConnect in js-controller, packages/cli/src/lib/setup/dbConnection.ts).
+        # Without a DB server (older js-controller) the CLI is polled directly,
+        # as those CLIs do not have the open-as-server fallback.
+        if [[ "$objects_has_server" == true ]] && ! port_accepts_connections "$objects_host" "$objects_port"; then
+            ports_ready=false
+        fi
+        if [[ "$states_has_server" == true ]] && ! port_accepts_connections "$states_host" "$states_port"; then
+            ports_ready=false
+        fi
+
+        if [[ "$ports_ready" == true ]]; then
+            # Check if host is alive (timeout bounds the CLI call so that it
+            # cannot block past the deadline)
+            local alive_status
+            alive_status=$(timeout 30 iobroker state getvalue "system.host.${IOB_HOST}.alive" 2>/dev/null || echo "false")
+
+            if [[ "$alive_status" == "true" ]]; then
+                # Additional wait time after upgrade
+                sleep 5
+                printf '\n%b\n\n' "${GREEN}Done.${NC}"
+                return 0
+            fi
         fi
 
         printf "."
         sleep 2
-        elapsed=$((elapsed + 2))
     done
 }
 
