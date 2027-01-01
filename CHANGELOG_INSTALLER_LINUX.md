@@ -1,5 +1,8 @@
 # Changelog for Linux-Installer-Script
 
+## 2026-12-31
+* The systemd variant of the `iob` wrapper now handles `iob diag` like the fixer and the other init system variants: output goes to stdout AND to `/home/$IOB_USER/iob_diag.log` via `tee` (previously only into the log via `&>`, which also hid interactive prompts like "Press any key"), and diag.sh runs as the invoking user instead of the iobroker user, so its internal sudo calls use the invoking user's rights instead of prompting for the nonexistent iobroker password; installer and fixer now generate the same diag line, see #809
+
 ## 2026-12-30
 * Added the `iob full-update` command to the `iob` wrapper, which downloads full_updater.sh from iobroker.net and runs it, like `iob fix`, `iob diag`, `iob nodejs-update` and `iob docker`
 
