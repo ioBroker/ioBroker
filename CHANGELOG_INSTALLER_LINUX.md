@@ -3,6 +3,7 @@
 ## 2027-01-02
 * A first installation also installs the adapters `web` and `devices` with an instance each, in the versions of the stable repository. If one of them cannot be installed, the installation continues and names it at the end
 * Fixed on macOS: after the installation no adapter could be installed before `iob fix` was run (`EACCES: permission denied, open '/usr/local/iobroker/package.json'`), because this file belonged to root
+* The bash completion written by `enable_cli_completions` now also suggests the wrapper commands `fix`, `nodejs-update`, `docker`, `diag` and `full-update` when completing the command word: they are handled by the `iob` wrapper itself and unknown to the yargs CLI, so e.g. `iob full<TAB>` previously completed nothing. Existing installations receive the updated completion file with the next `iob fix`
 
 ## 2026-12-31
 * The systemd variant of the `iob` wrapper now handles `iob diag` like the fixer and the other init system variants: output goes to stdout AND to `/home/$IOB_USER/iob_diag.log` via `tee` (previously only into the log via `&>`, which also hid interactive prompts like "Press any key"), and diag.sh runs as the invoking user instead of the iobroker user, so its internal sudo calls use the invoking user's rights instead of prompting for the nonexistent iobroker password; installer and fixer now generate the same diag line, see #809

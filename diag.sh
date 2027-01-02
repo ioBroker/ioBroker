@@ -11,7 +11,7 @@
 #
 # THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
-SKRIPTV="2026-12-21" #version of this script
+SKRIPTV="2027-01-02" #version of this script
 
 # written to help getting information about the environment the ioBroker installation is running in
 
@@ -19,26 +19,27 @@ SKRIPTV="2026-12-21" #version of this script
 # Function to display the help text
 show_help() {
     cat <<EOF
-ioBroker Diagnose-Skript - Hilfe
+ioBroker diagnostics script - help
+Version: $SKRIPTV
 
-Verwendung: $0 [OPTIONEN]
+Usage: iob diag [OPTIONS]
 
-Optionen:
-  --help            Zeigt diese Hilfe an.
-  --de              Ausgabe auf Deutsch (teilweise).
-  --unmask          Zeigt maskierte Ausgaben im Klartext an.
-  --summary / -s    Zeigt eine kurze Zusammenfassung der wichtigsten Informationen.
-  --short / -s      Alias für --summary.
-  --kurz / -k       Alias für --summary.
-  --zusammenfassung Alias für --summary (deutsch).
+OPTIONS:
+  --help            Show this help message.
+  --de              Output in German (partially).
+  --unmask          Show masked output in plain text.
+  --summary / -s    Show a short summary of the most important information.
+  --short / -s      Alias for --summary.
+  --kurz / -k       Alias for --summary (German).
+  --zusammenfassung Alias for --summary (German).
 
-Beispiele:
-  $0 --de              # Deutsche Ausgabe
-  $0 --unmask          # Unmaskierte Ausgabe
-  $0 --summary         # Kurze Zusammenfassung
-  $0 --help            # Diese Hilfe anzeigen
+EXAMPLES:
+  iob diag --de       # Output in German
+  iob diag --unmask   # Unmasked output
+  iob diag --summary  # Short summary
+  iob diag --help     # Show this help message
 
-Hinweis: Für eine vollständige Diagnose sollten keine Optionen außer --de oder --unmask verwendet werden.
+NOTE: For a full diagnosis, no options other than --de or --unmask should be used.
 EOF
 }
 

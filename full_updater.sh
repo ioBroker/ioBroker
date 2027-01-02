@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Increase this version number whenever you update the script
-VERSION="2027-01-01" # format YYYY-MM-DD
+VERSION="2027-01-02" # format YYYY-MM-DD
 
 # Define colors
 RED='\033[0;31m'
@@ -27,7 +27,7 @@ LOCK_FILE="/tmp/full_updater.lock"
 # --- Help function ---
 show_help() {
     cat <<EOF
-Usage: $(basename "$0") [OPTIONS]
+Usage: iob full-update [OPTIONS]
 
 A comprehensive update script for ioBroker and the underlying system.
 Version: $VERSION
@@ -53,9 +53,9 @@ DESCRIPTION:
   - This script will warn and provide instructions for Secondary hosts
 
 EXAMPLES:
-  $(basename "$0")              # Run with interactive confirmation for adapter upgrades
-  $(basename "$0") -y           # Run with automatic confirmation for adapter upgrades
-  $(basename "$0") --help       # Show this help message
+  iob full-update               # Run with interactive confirmation for adapter upgrades
+  iob full-update -y            # Run with automatic confirmation for adapter upgrades
+  iob full-update --help        # Show this help message
 EOF
 }
 
