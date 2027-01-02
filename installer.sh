@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 
 # Increase this version number whenever you update the installer
-INSTALLER_VERSION="2026-12-31" # format YYYY-MM-DD
+INSTALLER_VERSION="2027-01-02" # format YYYY-MM-DD
 
 # Check if this is a pure 64bit architecture
 
@@ -339,6 +339,11 @@ PACKAGE_JSON_FILE=$(
 # Create package.json and install all dependencies
 PACKAGE_JSON_FILENAME="$IOB_DIR/package.json"
 write_to_file "$PACKAGE_JSON_FILE" "$PACKAGE_JSON_FILENAME"
+# write_to_file uses sudo, so the file belongs to root. fix_dir_permissions corrects that later, but
+# not on OSX, where ioBroker runs as the current user: npm could not save any adapter in it (EACCES)
+if [ "$HOST_PLATFORM" = "osx" ]; then
+    $SUDOX chown "$USER" "$PACKAGE_JSON_FILENAME"
+fi
 # --unsafe-perm was removed in npm 12 and has been a no-op since npm 7, where npm
 # stopped dropping privileges for lifecycle scripts. Passing it now aborts the whole
 # installation with EUNKNOWNCONFIG on any system that ships npm 12, e.g. FreeBSD.
@@ -775,7 +780,9 @@ fi
 # The rc.d script and launchctl run "iobroker start", i.e. the CLI, which needs
 # iobroker-data/iobroker.json before it does anything. Run it after fix_dir_permissions,
 # so the file is owned by $IOB_USER and the controller can still write to it.
+FIRST_INSTALLATION="false"
 if [ ! -f "$IOB_DIR/iobroker-data/iobroker.json" ]; then
+    FIRST_INSTALLATION="true"
     echo "Initializing the ioBroker settings..."
     # unquoted on purpose: IOB_NODE_CMDLINE may carry a sudo prefix
     # shellcheck disable=SC2086
@@ -813,6 +820,28 @@ if [ "$INSTALL_REDIS" = "true" ]; then
         exit 1
     fi
 fi
+
+# A first installation also gets the adapters web and devices. They are not in the package.json
+# above: on npm they have no "stable" tag, and "setup first" creates only the instances of admin,
+# discovery and backitup. "iobroker add" installs the version of the stable repository and creates
+# the instance. web comes first, because devices depends on it. The instance number keeps it from
+# creating a second instance if there is one already. The databases must be final and the service
+# must not run yet, as for "setup first". ioBroker works without these adapters, so a failure does
+# not stop the installation.
+FAILED_ADAPTERS=""
+if [ "$FIRST_INSTALLATION" = "true" ]; then
+    for ADAPTER in web devices; do
+        echo "Installing the adapter $ADAPTER..."
+        # unquoted on purpose: IOB_NODE_CMDLINE may carry a sudo prefix
+        # shellcheck disable=SC2086
+        if ! ADD_OUTPUT=$($IOB_NODE_CMDLINE "$CONTROLLER_DIR/iobroker.js" add "$ADAPTER" 0 2>&1); then
+            echo "${yellow}Installing the adapter $ADAPTER failed. Output of 'iobroker add $ADAPTER':${normal}"
+            printf '%s\n' "$ADD_OUTPUT" >&2
+            FAILED_ADAPTERS="$FAILED_ADAPTERS $ADAPTER"
+        fi
+    done
+fi
+FAILED_ADAPTERS_HINT="These adapters could not be installed, please add them in the admin:$FAILED_ADAPTERS"
 
 # Start the service only here, on every init system: the settings and the databases are
 # initialized, the ownership of the installation is final, and with --redis the
@@ -855,6 +884,10 @@ if [ "$TUI" = true ]; then
         TUI_CONTENT+=("")
         tui_wrap "Please run 'iob fix' after the required re-login to fix some common issues." "$TUI_YELLOW"
     fi
+    if [ -n "$FAILED_ADAPTERS" ]; then
+        TUI_CONTENT+=("")
+        tui_wrap "$FAILED_ADAPTERS_HINT" "$TUI_YELLOW"
+    fi
     tui_log_hint
     tui_summary "ioBroker Installer $INSTALLER_VERSION"
     exit 0
@@ -871,5 +904,8 @@ print_bold "${red}Please run 'iob fix' first after the required re-login to fina
 
 if [ "$RECOMMEND_FIXER_AFTER_INSTALL" = "true" ]; then
     print_bold "${red}Please run 'iob fix' after the required re-login to fix some common issues.${normal}"
+fi
+if [ -n "$FAILED_ADAPTERS" ]; then
+    print_msg "${yellow}${FAILED_ADAPTERS_HINT}${normal}"
 fi
 exit 0

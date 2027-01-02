@@ -86,6 +86,10 @@ if ! wait_for_admin; then
 fi
 echo "::endgroup::"
 
+echo "::group::web and devices"
+bash "$WORKSPACE/.github/testInitialAdapters.sh"
+echo "::endgroup::"
+
 if [ "$REDIS_RUN" = "true" ]; then
     echo "::group::Verify the Redis databases"
     # Objects are in db 0 with the key prefix "cfg.o.", states in db 1
