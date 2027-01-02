@@ -141,6 +141,15 @@ directly (`./fix_installation.sh`), not via `iob fix`.
 `$IOB_DIR` is `/opt/iobroker` on Linux **and FreeBSD**, `/usr/local/iobroker` on macOS — resolved by
 `get_platform_params()` in the library. Never hardcode it.
 
+### Adapters of a first installation
+
+`package.json` of the installation pins `js-controller`, `admin`, `discovery` and `backitup` to the npm tag
+`stable`, and `iobroker setup first` creates their instances. `web` and `devices` have no `stable` tag on npm
+and are unknown to `setup first`, so `installer.sh` and `lib-npx/installSetup.js` add them afterwards with
+`iobroker add <adapter> 0`: version of the stable repository, `web` first because `devices` depends on it, before
+the service starts, and only if `iobroker.json` was missing. A failure does not stop the installation, which is
+why `.github/testInitialAdapters.sh` checks in CI that both instances run.
+
 ### NPX package (`lib-npx/`)
 
 `lib-npx/install.js` is the `bin` entry. On non-Windows it just shells out to

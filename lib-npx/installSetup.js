@@ -168,6 +168,28 @@ function log(text) {
 }
 
 /**
+ * Installs the adapters web and devices on a first installation, as installer.sh does
+ *
+ * They are not in the package.json of installCopyFiles.js: on npm they have no "stable" tag, and "setup first" creates
+ * only the instances of admin, discovery and backitup. "iobroker add" installs the version of the stable repository
+ * and creates the instance. web comes first, because devices depends on it. ioBroker works without them, so a failure
+ * does not stop the installation.
+ */
+function addInitialAdapters() {
+    for (const adapter of ['web', 'devices']) {
+        console.log(`Installing the adapter ${adapter}...`);
+        try {
+            execFileSync(process.execPath, [path.join(rootDir, jsControllerMainModule), 'add', adapter, '0'], {
+                stdio: 'inherit',
+                cwd: rootDir,
+            });
+        } catch (e) {
+            console.warn(`The adapter ${adapter} could not be installed, please add it in the admin: ${e.message}`);
+        }
+    }
+}
+
+/**
  * Installs the core iobroker packages
  * @param {function} callback
  */
@@ -190,6 +212,7 @@ function setup(callback) {
                 stdio: 'inherit',
                 cwd: rootDir,
             });
+            addInitialAdapters();
         } else {
             console.log(`Could not find "${controllerDir}/conf/iobroker-dist.json". Possible iobroker.js-controller was not installed`);
         }

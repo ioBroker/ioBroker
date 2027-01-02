@@ -28,6 +28,15 @@ jobs:
         cd iobroker-inst
         npx iobroker
 
+    - name: Test if web and devices are installed
+      run: |
+        cd ../iobroker-inst
+        $list = node node_modules/iobroker.js-controller/iobroker.js list instances | Out-String
+        $list
+        foreach ($adapter in 'web', 'devices') {
+          if ($list -notmatch "system\.adapter\.$adapter\.0 ") { throw "$adapter.0 is missing" }
+        }
+
     #- name: prepare-fix
     #  run: |
     #    npm unlink

@@ -75,6 +75,7 @@ jobs:
           full_updater.sh \
           .github/testFiles.sh \
           .github/testFreeBSD.sh \
+          .github/testInitialAdapters.sh \
           .github/tuiDrive.sh
 
     # The runner has Docker preinstalled, so this covers the status path only, not the installation
@@ -172,6 +173,9 @@ jobs:
         echo "admin did not become reachable within 180s"
         exit 1
 
+    - name: Test if web and devices are installed and running
+      run: bash .github/testInitialAdapters.sh
+
     # Guard so the matrix cannot quietly go back to being decorative: resolve "node" the
     # way systemd does when it starts the unit and compare it against the matrix entry.
     - name: Verify the service resolves Node.js ${{ matrix.node-version }}
@@ -242,6 +246,9 @@ jobs:
         done
         echo "admin did not become reachable within 180s"
         exit 1
+
+    - name: Test if web and devices are installed and running
+      run: bash .github/testInitialAdapters.sh
 
     # After the admin check: the running controller is what fills the states db 1
     - name: Verify the states were written to Redis
