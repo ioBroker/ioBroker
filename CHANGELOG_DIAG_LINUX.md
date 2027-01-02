@@ -1,5 +1,8 @@
 # Changelog for Linux-Diag-Script
 
+## 2027-01-02
+* The help text is now in English (like `iob nodejs-update` and `iob full-update`), shows the script version, and uses the canonical invocation `iob diag` in the usage line and examples instead of the downloaded file path (`/home/<user>/.diag.sh`)
+
 ## 2026-12-21
 * Removed the `--allow-root` option. As root the script now stops with an error (except in the Docker image) instead of printing a warning: `iob` refuses to run as root, so the report would come out empty. Use a normal user that is a member of the iobroker group
 
