@@ -4,7 +4,7 @@
 # ------------------------------
 # Increase this version number whenever you update the lib
 # ------------------------------
-LIBRARY_VERSION="2026-12-30" # format YYYY-MM-DD
+LIBRARY_VERSION="2027-01-02" # format YYYY-MM-DD
 
 # ------------------------------
 # Supported and suggested node versions
@@ -1498,6 +1498,12 @@ enable_cli_completions() {
 
 			# ask yargs to generate completions.
 			type_list=$(iobroker --get-yargs-completions "${args[@]}")
+			# Commands handled by the iob wrapper itself (fix, nodejs-update, docker,
+			# diag, full-update) are not known to the yargs CLI - add them when completing
+			# the command word, so e.g. "iob full<TAB>" suggests "full-update".
+			if [ "$COMP_CWORD" -eq 1 ]; then
+				type_list="$type_list fix nodejs-update docker diag full-update"
+			fi
 
 			COMPREPLY=( $(compgen -W "${type_list}" -- ${cur_word}) )
 
