@@ -15,7 +15,7 @@
   "devDependencies": {
     "@alcalzone/release-script": "^5.2.1",
     "@alcalzone/release-script-plugin-license": "^5.2.2",
-    "ssh2": "^1.17.0"
+    "ssh2": "^2.0.0"
   },
   "files": [
     "img/logos/ioBroker_Logo_Long_Vector.svg",
