@@ -198,6 +198,42 @@ Uses the same parameters as `iob fix` above.
 - Updates boot target settings
 - Fixes timezone configuration
 
+### iob full-update
+
+```bash
+iob full-update [OPTIONS]
+```
+
+Runs the full updater, which updates ioBroker and the underlying system in one go.
+
+**Parameters:**
+- `-y, --yes` - Automatically confirm the ioBroker adapter upgrades (equivalent to `iob upgrade all -y`)
+- `-h, --help` - Show the usage information and exit
+
+**Examples:**
+```bash
+# Run with interactive confirmation for the adapter upgrades
+iob full-update
+
+# Run with automatic confirmation, e.g. from a script
+iob full-update -y
+```
+
+**What it does:**
+- Updates the system package lists (`apt-get update`) and performs the system upgrade
+  (`apt-get dist-upgrade`); in Docker containers the OS package updates are skipped
+- If Node.js was updated, stops ioBroker beforehand, restores the Node.js capabilities afterwards
+  and starts ioBroker again
+- Upgrades the js-controller (`iob upgrade self`) and all ioBroker adapters (`iob upgrade all`)
+- On Multihost Secondary systems the js-controller upgrade must be done manually on each Secondary
+  after the Primary is updated; the script warns and prints instructions
+
+Like `fix`, `diag`, `nodejs-update` and `docker`, the script is not run from this repository. The
+`iob` wrapper downloads it from `https://iobroker.net/full_updater.sh` at invocation time, so it is
+always the released version, never a local change. All options are forwarded. The update steps need
+sudo rights: the wrapper downloads the script as `iobroker`, but runs it as the user who called
+`iob full-update`.
+
 ## Service Control Commands
 
 ### iob service management
@@ -216,8 +252,9 @@ iob [COMMAND] [OPTIONS]
 - `nodejs-update` - Run Node.js update script
 - `diag` - Run diagnostic script
 - `docker` - Show the Docker status and install Docker if it is missing, see [iob docker](#iob-docker)
+- `full-update` - Run the full update script, see [iob full-update](#iob-full-update)
 
-**Note:** `fix`, `diag`, `nodejs-update` and `docker` are not run from this repository. The `iob` wrapper downloads
+**Note:** `fix`, `diag`, `nodejs-update`, `docker` and `full-update` are not run from this repository. The `iob` wrapper downloads
 them from `https://iobroker.net/` at invocation time, so they are always the released version, never a
 local change. All options are forwarded, so `iob diag --de --unmask` works as written.
 
@@ -232,6 +269,7 @@ iob restart
 iob fix
 iob nodejs-update
 iob diag
+iob full-update
 
 # If you can only reach the system as root, run the fixer directly
 f=$(mktemp) && trap 'rm -f "$f"' EXIT

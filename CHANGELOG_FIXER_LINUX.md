@@ -1,5 +1,8 @@
 # Changelog for Linux-Fixer-Script
 
+## 2026-12-30
+* Added the `iob full-update` command to the `iob` wrapper, which downloads full_updater.sh from iobroker.net and runs it, like `iob fix`, `iob diag`, `iob nodejs-update` and `iob docker`; running the fixer on an existing installation adds the command to its wrapper
+
 ## 2026-12-22
 * The output of `timedatectl` and `systemctl` is no longer executed as a command after the call itself (ShellCheck SC2091), and exit codes are checked directly with 'if cmd;' instead of reading `$?` afterwards (ShellCheck SC2181)
 * The fixer validates the entered username before creating the account: only lowercase letters, digits, '-' and '_' are accepted, starting with a lowercase letter or '_', max. 32 characters (same rule as check_username in diag.sh); an invalid name is re-asked instead of being passed to useradd, which would also accept capital letters and umlauts that regularly break mail, SMB and 'sudo -u' handling

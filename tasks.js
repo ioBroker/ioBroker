@@ -109,12 +109,14 @@ function deploy() {
     const diag = readFileSync(`${dist}diag.sh`);
     const nodeUpdate = readFileSync(`${dist}node-update.sh`);
     const docker = readFileSync(`${dist}docker.sh`);
+    const fullUpdater = readFileSync(`${dist}full_updater.sh`);
 
     return uploadOneFile('/install.sh', install)
         .then(() => uploadOneFile('/fix.sh', fix))
         .then(() => uploadOneFile('/diag.sh', diag))
         .then(() => uploadOneFile('/node-update.sh', nodeUpdate))
-        .then(() => uploadOneFile('/docker.sh', docker));
+        .then(() => uploadOneFile('/docker.sh', docker))
+        .then(() => uploadOneFile('/full_updater.sh', fullUpdater));
 }
 
 function create() {
@@ -128,6 +130,7 @@ function create() {
     const diag     = readFileSync(`${__dirname}/diag.sh`).toString('utf8');
     const nodeUpdate = readFileSync(`${__dirname}/node-update.sh`).toString('utf8');
     const docker   = readFileSync(`${__dirname}/docker.sh`).toString('utf8');
+    const fullUpdater = readFileSync(`${__dirname}/full_updater.sh`).toString('utf8');
 
     // replace
     // LIB_NAME="installer_library.sh"
@@ -138,6 +141,7 @@ function create() {
     writeFileSync(`${dist}diag.sh`, diag);
     writeFileSync(`${dist}node-update.sh`, nodeUpdate);
     writeFileSync(`${dist}docker.sh`, docker);
+    writeFileSync(`${dist}full_updater.sh`, fullUpdater);
 }
 
 function fix() {
