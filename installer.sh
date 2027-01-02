@@ -339,6 +339,11 @@ PACKAGE_JSON_FILE=$(
 # Create package.json and install all dependencies
 PACKAGE_JSON_FILENAME="$IOB_DIR/package.json"
 write_to_file "$PACKAGE_JSON_FILE" "$PACKAGE_JSON_FILENAME"
+# write_to_file uses sudo, so the file belongs to root. fix_dir_permissions corrects that later, but
+# not on OSX, where ioBroker runs as the current user: npm could not save any adapter in it (EACCES)
+if [ "$HOST_PLATFORM" = "osx" ]; then
+    $SUDOX chown "$USER" "$PACKAGE_JSON_FILENAME"
+fi
 # --unsafe-perm was removed in npm 12 and has been a no-op since npm 7, where npm
 # stopped dropping privileges for lifecycle scripts. Passing it now aborts the whole
 # installation with EUNKNOWNCONFIG on any system that ships npm 12, e.g. FreeBSD.
